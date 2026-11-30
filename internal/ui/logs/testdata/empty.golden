@@ -1,5 +1,5 @@
 Logs wf-1
 Scope: workflow-wide · container: main · [FOLLOWING]
 retained: 0/10000 lines (0 evicted)
-t follow  space pause  / search  n next  & only matches  w wrap  L labels  c container  | pipe  esc back
+f follow  space pause  / search  & only matches  c container  esc back
 FOLLOWING · follow

@@ -273,8 +273,8 @@ func TestAllNamespaces(t *testing.T) {
 			if got := strings.Contains(body(m), "NAMESPACE"); got != c.wantColumn {
 				t.Errorf("NAMESPACE column shown: %v, want %v", got, c.wantColumn)
 			}
-			if got := strings.Contains(m.Hints(), "n namespace  0 all ns"); got != c.wantHint {
-				t.Errorf("hints = %q, want the namespace keys: %v", m.Hints(), c.wantHint)
+			if got := strings.Contains(m.Hints(), "n ns"); got != c.wantHint {
+				t.Errorf("hints = %q, want the namespace key: %v", m.Hints(), c.wantHint)
 			}
 			keys(m, "/ b /")
 			if got := shown(m); !slices.Equal(got, c.wantRows) {

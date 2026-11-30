@@ -50,39 +50,41 @@ func ClampLines(lines []string, height int) []string {
 	return append(out, lines[len(lines)-1])
 }
 
-// helpLines is the overlay body, most global first.
+// helpLines is the overlay body, derived from Keys, most global first.
 func helpLines() []string {
+	gk, lk, kk := Keys.Global, Keys.List, Keys.Kind
+	dk, logk, ak := Keys.Detail, Keys.Logs, Keys.Actions
 	return []string{
 		"KEYS                                       ? or esc to close",
-		"Global    q quit  ctrl+c quit  ? help  esc back / close  : command",
-		"          P profile  f raw full screen  y copy  o open in Argo UI",
+		"Global    " + gk.Quit.Hint() + "  " + gk.QuitForce.Hint() + "  " + gk.Help.Hint() + "  " + gk.Back.Primary() + " back / close  " + gk.Palette.Hint(),
+		"          " + gk.Profile.Hint() + "  " + gk.Raw.Primary() + " / ctrl+f raw full screen  " + gk.Copy.Hint() + "  " + gk.OpenUI.Hint(),
 		"Move      j / k  pgup / pgdn  gg / home top  G / end bottom",
 		"",
-		"List      enter open  l logs  s sort  p phase  r refresh  n namespace",
-		"          0 all ns  T / X / E open on the timeline / explanation / events",
-		"          space mark  W watch  a actions (marked or selected)  w wide",
+		"List      " + lk.Open.Hint() + "  " + lk.Logs.Hint() + "  " + lk.Sort.Hint() + "  " + lk.Phase.Hint() + "  " + gk.Refresh.Hint() + "  " + gk.Namespace.Primary() + " namespace",
+		"          " + gk.AllNS.Hint() + "  " + lk.Timeline.Primary() + " / " + lk.Explain.Primary() + " / " + lk.Events.Primary() + " open on the timeline / explanation / events",
+		"          " + lk.Mark.Hint() + "  " + lk.Watch.Hint() + "  " + gk.Actions.Hint() + " (marked or selected)  " + lk.Wide.Hint(),
 		"          esc clear marks, then filter  /: tab complete  ↑ history  ↓ clear",
 		"          / filter: word  a|b  !word  /regex/  ~fuzzy  (spaces: AND)",
 		"          phase=failed  age<2h  dur>10m  tmpl=x  cron=x  label:k=v  label:!k",
 		"Command   : command  tab completes  enter runs  ctrl+p / n history",
 		"          wf  cron  tmpl  cwftmpl  aw  ns [name]  all  ctx [name]  help  q",
 		"Kinds     :cron :tmpl :cwftmpl :aw  enter its workflows",
-		"          i info panel  v hide / reveal values  f manifest",
+		"          " + kk.Info.Primary() + " info panel  " + kk.Reveal.Primary() + " hide / reveal values  " + gk.Raw.Primary() + " manifest",
 		"",
-		"Detail    tab / shift+tab section  1-9 section  T / X / E jump  r refresh",
-		"          a actions  v hide / reveal values  y copy  f raw",
-		"Nodes     enter / l logs  space fold  left / right fold / unfold",
-		"          i info  / find  n / N next / previous  h skipped  s sort  p phase",
-		"Timeline  l logs  i info  space fold",
-		"Explain   y copy report  l open failing pod's log  n / N pick failure",
-		"Events    s warnings first  / filter",
-		"Logs      t follow  space pause  c container  G newest  esc back",
-		"          / search  n / N next / previous match  & only matching lines",
-		"          w wrap long lines  L source labels  | pipe to a program",
-		"          ctrl+t server timestamps (reopens the stream, keeps the lines)",
-		"Actions   a open actions pane",
-		"          u resume  z suspend  r retry  b resubmit  s stop",
-		"          t terminate (type the name)  d delete (then only D deletes)",
+		"Detail    " + dk.NextSection.Primary() + " / " + dk.PrevSection.Primary() + " section  1-9 section  T / X / E jump  " + gk.Refresh.Hint(),
+		"          " + gk.Actions.Hint() + "  " + dk.Reveal.Primary() + " hide / reveal values  " + gk.Copy.Hint() + "  " + gk.Raw.Hint(),
+		"Nodes     enter / " + dk.Logs.Hint() + "  " + dk.Fold.Hint() + "  left / right fold / unfold",
+		"          " + dk.Info.Hint() + "  " + dk.Find.Hint() + "  " + dk.NextMatch.Primary() + " / " + dk.PrevMatch.Primary() + " next / previous  " + dk.Skipped.Hint() + "  " + dk.Sort.Hint() + "  " + dk.Phase.Hint(),
+		"Timeline  " + dk.Logs.Hint() + "  " + dk.Info.Hint() + "  " + dk.Fold.Hint(),
+		"Explain   " + gk.Copy.Primary() + " copy report  " + dk.Logs.Primary() + " open failing pod's log  " + dk.NextMatch.Primary() + " / " + dk.PrevMatch.Primary() + " pick failure",
+		"Events    " + dk.Sort.Primary() + " warnings first  " + dk.Find.Primary() + " filter",
+		"Logs      " + logk.Follow.Hint() + "  " + logk.Pause.Hint() + "  " + logk.Container.Hint() + "  G newest  " + gk.Back.Hint(),
+		"          " + logk.Search.Hint() + "  " + logk.NextMatch.Primary() + " / " + logk.PrevMatch.Primary() + " next / previous match  " + logk.Filter.Primary() + " only matching lines",
+		"          " + logk.Wrap.Primary() + " wrap long lines  " + logk.Labels.Primary() + " source labels  " + logk.Pipe.Primary() + " pipe to a program",
+		"          " + logk.Timestamps.Primary() + " server timestamps (reopens the stream, keeps the lines)",
+		"Actions   " + gk.Actions.Primary() + " open actions  ↑/↓ or j/k choose  " + ak.Select.Hint() + "  esc cancel",
+		"          " + ak.Resume.Hint() + "  " + ak.Suspend.Hint() + "  " + ak.Retry.Hint() + "  " + ak.Resubmit.Hint() + "  " + ak.Stop.Hint() + " / submit",
+		"          " + ak.Terminate.Hint() + " (type the name)  " + ak.Delete.Hint() + " (then only " + ak.DeleteFinal.Primary() + " deletes)",
 		"          marked: one request per workflow, in order; results stay until esc",
 	}
 }

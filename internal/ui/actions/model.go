@@ -37,12 +37,6 @@ const (
 // commit SHAs, so the bound is wider than a workflow name's.
 const maxParamLength = 4096
 
-// finalDeleteKey is the one key that confirms a delete on its final screen.
-// It is a capital letter so that neither the key that opened the delete
-// (d) nor the key that passed the first confirmation (y), pressed once more
-// by a heavy or repeating finger, can finish it.
-const finalDeleteKey = "D"
-
 // ActionIntentMsg is the output of a single-workflow action. The root
 // application owns transport and must decide how to execute it.
 type ActionIntentMsg struct{ Request core.ActionRequest }
@@ -111,6 +105,7 @@ type Model struct {
 	hideValues  bool
 	edits       map[int]string
 	cursor      int
+	menuCursor  int
 	editBuf     string
 	memoized    bool
 }
@@ -333,6 +328,7 @@ func (m *Model) OpenMenu() {
 		return
 	}
 	m.state = StateMenu
+	m.menuCursor = 0
 	m.reason = ""
 }
 
@@ -459,26 +455,38 @@ func (m *Model) SetBulkOutcome(items []BulkItem) {
 
 // Hints are the key hints for the footer while the pane is open.
 func (m *Model) Hints() string {
+	ak := shared.Keys.Actions
+	gk := shared.Keys.Global
+	nk := shared.Keys.Nav
 	switch m.state {
 	case StateMenu:
-		return "letter choose  esc cancel"
+		return shared.FooterHints(
+			nk.Up.WithDesc("choose").WithFooter(true),
+			ak.Select,
+			gk.Back.WithDesc("cancel"),
+		)
 	case StateConfirm:
 		if m.resource != nil {
-			return "y confirm  ↑/↓ choose  e edit  n/enter/esc cancel"
+			return shared.FooterHints(
+				ak.Confirm,
+				nk.Up.WithDesc("choose").WithFooter(true),
+				ak.EditParam,
+				ak.Cancel,
+			)
 		}
-		if m.editsParams() && len(m.params) > 0 {
-			return "y confirm  ↑/↓ choose  e edit  m memoized  n/enter/esc cancel"
-		}
-		if m.editsParams() {
-			return "y confirm  m memoized  n/enter/esc cancel"
-		}
-		return "y confirm  n/enter/esc cancel"
+		return shared.FooterHints(
+			ak.Confirm,
+			nk.Up.WithDesc("choose").WithFooter(m.editsParams() && len(m.params) > 0),
+			ak.EditParam.WithFooter(m.editsParams() && len(m.params) > 0),
+			ak.Memoized.WithFooter(m.editsParams()),
+			ak.Cancel,
+		)
 	case StateEditParam:
 		return "type the value  enter keep  esc discard"
 	case StateTypedName:
 		return "type to confirm  enter submit  esc cancel"
 	case StateFinal:
-		return "D delete  any other key cancels"
+		return shared.FooterHints(ak.DeleteFinal) + "  any other key cancels"
 	case StateSubmitting:
 		if m.bulk {
 			return "esc stop after the request in flight"
@@ -492,6 +500,8 @@ func (m *Model) Hints() string {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch m.state {
+		case StateMenu:
+			m.updateMenu(key)
 		case StateTypedName:
 			m.updateTypedName(key)
 		case StateFinal:
@@ -528,12 +538,55 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// updateMenu handles navigation and quick-key selection in the actions menu.
+// Keys are compared case-sensitively so r (resume) and R (retry) stay distinct.
+func (m *Model) updateMenu(key tea.KeyPressMsg) {
+	k := key.String()
+	if shared.Keys.Global.Back.Matches(k) {
+		m.Cancel()
+		return
+	}
+	avail := m.Available()
+	if len(avail) == 0 {
+		return
+	}
+	switch {
+	case shared.Keys.Nav.Up.Matches(k):
+		if m.menuCursor > 0 {
+			m.menuCursor--
+		}
+	case shared.Keys.Nav.Down.Matches(k):
+		if m.menuCursor < len(avail)-1 {
+			m.menuCursor++
+		}
+	case shared.Keys.Actions.Select.Matches(k):
+		m.Open(avail[m.clampedMenuCursor(len(avail))].Action)
+	default:
+		for _, a := range avail {
+			if menuBinding(a.Action).Matches(k) {
+				m.Open(a.Action)
+				return
+			}
+		}
+	}
+}
+
+func (m *Model) clampedMenuCursor(n int) int {
+	if n <= 0 || m.menuCursor < 0 {
+		return 0
+	}
+	if m.menuCursor >= n {
+		return n - 1
+	}
+	return m.menuCursor
+}
+
 // updateFinal handles delete's final screen: capital D confirms and every
 // other key cancels. The key is compared as reported, never lowercased,
 // because lowercasing it is exactly what would let the d that opened the
 // delete finish it.
 func (m *Model) updateFinal(key tea.KeyPressMsg) {
-	if key.String() == finalDeleteKey {
+	if shared.Keys.Actions.DeleteFinal.Matches(key.String()) {
 		m.ConfirmFinal()
 		return
 	}
@@ -607,22 +660,22 @@ func (m *Model) updateParamKeys(k string) bool {
 	if m.state != StateConfirm || !m.editsParams() {
 		return false
 	}
-	switch k {
-	case "up", "k":
+	switch {
+	case shared.Keys.Nav.Up.Matches(k):
 		if m.cursor > 0 {
 			m.cursor--
 		}
-	case "down", "j":
+	case shared.Keys.Nav.Down.Matches(k):
 		if m.cursor < len(m.params)-1 {
 			m.cursor++
 		}
-	case "e":
+	case shared.Keys.Actions.EditParam.Matches(k):
 		if len(m.params) == 0 {
 			return true
 		}
 		m.editBuf = m.paramValue(m.cursor)
 		m.state = StateEditParam
-	case "m":
+	case shared.Keys.Actions.Memoized.Matches(k):
 		if m.resource != nil {
 			return true
 		}
@@ -650,19 +703,8 @@ func (m *Model) updateNonInput(key tea.KeyPressMsg) {
 	if m.updateParamKeys(k) {
 		return
 	}
-	if m.state == StateMenu {
-		if action, ok := menuKeys[k]; ok {
-			// A verb that applies to no target is not offered, and its key
-			// does nothing: opening it would only lead to a confirmation of
-			// nothing, or to a request Argo is certain to reject.
-			if len(m.applicable(action)) > 0 {
-				m.Open(action)
-			}
-			return
-		}
-	}
-	switch k {
-	case "esc":
+	switch {
+	case shared.Keys.Global.Back.Matches(k):
 		switch m.state {
 		case StateOutcome, StateUnavailable:
 			m.state = StateIdle
@@ -673,42 +715,50 @@ func (m *Model) updateNonInput(key tea.KeyPressMsg) {
 		default:
 			m.Cancel()
 		}
-	case "enter":
+	case shared.Keys.Actions.Select.Matches(k):
 		if m.state == StateOutcome || m.state == StateUnavailable || m.state == StateConfirm {
 			m.state = StateIdle
 		}
-	case "n":
+	case shared.Keys.Actions.Cancel.Matches(k):
 		if m.state == StateConfirm {
 			m.Cancel()
 		}
-	case "y":
+	case shared.Keys.Actions.Confirm.Matches(k):
 		if m.state == StateConfirm {
 			m.Confirm()
 		}
 	}
 }
 
-// menuKeys maps each menu letter to its action. The letters are the same on
-// every route: u resume, z suspend, r retry, b resubmit ("submit again"),
-// s stop, t terminate, d delete. Retry needs its own key because resume
-// already has u, and sharing one would leave the restart unreachable.
-var menuKeys = map[string]core.Action{
-	"u": core.ActionResume,
-	"b": core.ActionResubmit,
-	"g": core.ActionSubmit,
-	"z": core.ActionSuspend,
-	"r": core.ActionRetry,
-	"s": core.ActionStop,
-	"t": core.ActionTerminate,
-	"d": core.ActionDelete,
+// menuBinding returns the keybinding for action in the actions menu.
+func menuBinding(action core.Action) shared.Binding {
+	ak := shared.Keys.Actions
+	switch action {
+	case core.ActionResume:
+		return ak.Resume
+	case core.ActionSuspend:
+		return ak.Suspend
+	case core.ActionRetry:
+		return ak.Retry
+	case core.ActionResubmit:
+		return ak.Resubmit
+	case core.ActionStop:
+		return ak.Stop
+	case core.ActionTerminate:
+		return ak.Terminate
+	case core.ActionDelete:
+		return ak.Delete
+	case core.ActionSubmit:
+		return ak.Submit
+	default:
+		return shared.Binding{}
+	}
 }
 
-// menuKey is the letter for action, the inverse of menuKeys.
+// menuKey is the display letter for action.
 func menuKey(action core.Action) string {
-	for k, a := range menuKeys {
-		if a == action {
-			return k
-		}
+	if k := menuBinding(action).Primary(); k != "" {
+		return k
 	}
 	return "?"
 }

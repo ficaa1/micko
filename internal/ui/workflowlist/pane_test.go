@@ -204,12 +204,21 @@ func TestResizeNotice(t *testing.T) {
 	}
 }
 
-// The list advertises its full keyboard contract without repeating the shell help hint.
+// The list advertises its compact footer keys and adapts to active marks or filters.
 func TestHints(t *testing.T) {
 	m := newList(t)
-	want := "enter open  l logs  T timeline  X explain  E events  / search  s sort  p phase  space mark  W watch  a actions  n namespace  0 all ns  r refresh  w wide"
-	if m.Hints() != want {
-		t.Fatalf("hints = %q, want %q", m.Hints(), want)
+	m.SetItems([]core.Summary{summary("wf", "Running")}, testkit.FixtureEpoch)
+	if want := "enter open  / filter  a actions  r refresh  n ns  space mark"; m.Hints() != want {
+		t.Fatalf("idle hints = %q, want %q", m.Hints(), want)
+	}
+	editQuery(&m, "wf")
+	m.Update(enterKey())
+	if want := "enter open  / filter  esc clear filter  a actions  r refresh  n ns  space mark"; m.Hints() != want {
+		t.Fatalf("filtered hints = %q, want %q", m.Hints(), want)
+	}
+	m.Update(spaceKey())
+	if want := "a actions  esc clear marks  enter open  / filter  r refresh  n ns"; m.Hints() != want {
+		t.Fatalf("marked hints = %q, want %q", m.Hints(), want)
 	}
 }
 

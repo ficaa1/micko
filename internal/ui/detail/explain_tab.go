@@ -9,6 +9,7 @@ import (
 
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/diagnose"
+	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
 // explain_tab.go is the Explain section's state: the report, the log
@@ -289,25 +290,29 @@ func (m *Model) explainLogsCmd() tea.Cmd {
 	return func() tea.Msg { return intent }
 }
 
-// explainHints is the footer for the Explain section.
+// explainHints is the compact footer for the Explain section.
 func (m *Model) explainHints() string {
-	h := []string{"tab section", "1-9 jump", "j/k scroll", "y copy report"}
-	if picks := m.explainPicks(); len(picks) > 0 {
-		h = append(h, "l failing log")
-		if len(picks) > 1 {
-			h = append(h, "n/N pick failure")
-		}
-	}
-	h = append(h, "v reveal", "a actions", "r refresh", "f raw", "esc back")
-	return strings.Join(h, "  ")
+	dk, gk := shared.Keys.Detail, shared.Keys.Global
+	picks := m.explainPicks()
+	pick := dk.NextMatch
+	pick.HelpKey = dk.NextMatch.Primary() + "/" + dk.PrevMatch.Primary()
+	return shared.FooterHints(
+		dk.NextSection,
+		dk.Logs.WithDesc("failing log").WithDisabled(len(picks) == 0),
+		pick.WithDesc("pick failure").WithFooter(len(picks) > 1),
+		gk.Copy.WithDesc("copy report").WithFooter(true),
+		gk.Actions.WithDisabled(m.archived),
+		gk.Back,
+	)
 }
 
 // handleExplainKey handles n and N, which pick the failure l opens.
 func (m *Model) handleExplainKey(key string) {
-	switch key {
-	case "n":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.NextMatch.Matches(key):
 		m.stepExplainPick(1)
-	case "N":
+	case dk.PrevMatch.Matches(key):
 		m.stepExplainPick(-1)
 	}
 }

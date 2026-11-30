@@ -207,8 +207,8 @@ func TestDrill(t *testing.T) {
 			if m.PaneTitle() != c.wantTitle {
 				t.Errorf("title = %q, want %q", m.PaneTitle(), c.wantTitle)
 			}
-			if got := strings.Contains(m.Hints(), "0 all ns"); got != c.wantNS {
-				t.Errorf("hints = %q, want the namespace keys: %v", m.Hints(), c.wantNS)
+			if got := strings.Contains(m.Hints(), "n ns"); got != c.wantNS {
+				t.Errorf("hints = %q, want the namespace key: %v", m.Hints(), c.wantNS)
 			}
 		})
 	}

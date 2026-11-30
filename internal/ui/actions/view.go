@@ -294,10 +294,15 @@ func keys(t shared.Theme, row string) string {
 func renderMenu(b *strings.Builder, m *Model) {
 	t := m.theme
 	avail := m.Available()
+	cur := m.clampedMenuCursor(len(avail))
 	if m.bulk {
 		b.WriteString("choose an action (each is confirmed before anything is sent):\n")
-		for _, a := range avail {
-			b.WriteString(keys(t, fmt.Sprintf("  [%s] %-10s applies to %d of %d", menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
+		for i, a := range avail {
+			mark := "  "
+			if i == cur {
+				mark = "> "
+			}
+			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
 		}
 		if un := m.Unavailable(); len(un) > 0 {
 			b.WriteString(t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)) + "\n")
@@ -306,11 +311,14 @@ func renderMenu(b *strings.Builder, m *Model) {
 		return
 	}
 	b.WriteString("choose action (all require confirmation):\n")
-	var ks []string
-	for _, a := range avail {
-		ks = append(ks, "["+menuKey(a.Action)+"] "+string(a.Action))
+	for i, a := range avail {
+		mark := "  "
+		if i == cur {
+			mark = "> "
+		}
+		b.WriteString(keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action)) + "\n")
 	}
-	b.WriteString(keys(t, strings.Join(append(ks, "[esc] cancel"), "  ")) + "\n")
+	b.WriteString(keys(t, "  [esc] cancel") + "\n")
 	if un := m.Unavailable(); len(un) > 0 {
 		b.WriteString(t.Muted.Render("not offered in this phase: "+joinActions(un)) + "\n")
 	}

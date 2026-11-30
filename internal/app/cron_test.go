@@ -259,16 +259,19 @@ func (o onlyReader) StreamLogs(ctx context.Context, req core.LogRequest, cb func
 	return o.r.StreamLogs(ctx, req, cb)
 }
 
-// f shows the manifest, redacted under redactValues until v; y copies the name.
+// F shows the manifest, redacted under redactValues until v; y copies the name.
 func TestCronRawManifest(t *testing.T) {
 	m, _ := cronRoot(t)
-	typeKeys(m, "f")
+	typeKeys(m, "F")
+	if !m.rawMode {
+		t.Fatal("F did not enter the raw manifest view")
+	}
 	if raw := strings.Join(m.rawLines(), "\n"); !strings.Contains(raw, "demo-token-not-a-real-secret") {
 		t.Fatalf("values hidden by default:\n%s", raw)
 	}
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	m.SetRedactValues(true)
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	raw := strings.Join(m.rawLines(), "\n")
 	if !strings.Contains(raw, "kind: CronWorkflow") || !strings.Contains(raw, "name: demo-etl-hourly") {
 		t.Fatalf("raw view:\n%s", raw)
@@ -276,7 +279,7 @@ func TestCronRawManifest(t *testing.T) {
 	if strings.Contains(raw, "demo-token-not-a-real-secret") || !strings.Contains(raw, "[REDACTED]") {
 		t.Fatalf("raw view not redacted:\n%s", raw)
 	}
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	typeKeys(m, "v")
 	if raw := strings.Join(m.rawLines(), "\n"); !strings.Contains(raw, "demo-token-not-a-real-secret") {
 		t.Fatalf("v did not reveal the manifest:\n%s", raw)

@@ -62,7 +62,7 @@ func TestQuitKeys(t *testing.T) {
 
 // A focused text input takes every printable key.
 func TestTextEntryOwnsPrintableKeys(t *testing.T) {
-	const typed = "q?r0fyPa:"
+	const typed = "q?r0FyPa:"
 	cases := []struct {
 		name  string
 		setup func(t *testing.T) *Root

@@ -46,35 +46,36 @@ func (m *Root) handleRawKey(key string) tea.Cmd {
 	if page < 1 {
 		page = 1
 	}
-	switch key {
-	case "f", "esc":
+	rk, nk, gk := shared.Keys.Raw, shared.Keys.Nav, shared.Keys.Global
+	switch {
+	case rk.Leave.Matches(key):
 		m.rawMode = false
-	case "y":
+	case gk.Copy.Matches(key):
 		m.flash = m.copyLabel()
 		return tea.SetClipboard(m.copyText())
-	case "j", "down":
+	case nk.Down.Matches(key):
 		m.rawScroll(1, lines)
-	case "k", "up":
+	case nk.Up.Matches(key):
 		m.rawScroll(-1, lines)
-	case "pgdown", "ctrl+d", "space":
+	case rk.PageDown.Matches(key):
 		m.rawScroll(page-1, lines)
-	case "pgup", "ctrl+u":
+	case nk.PageUp.Matches(key):
 		m.rawScroll(-(page - 1), lines)
-	case "w":
+	case rk.Wrap.Matches(key):
 		m.rawWrap = !m.rawWrap
 		m.rawLeft = 0
 		m.rawScroll(0, len(m.rawScreenLines()))
-	case "h", "left":
+	case nk.PanLeft.Matches(key):
 		m.rawPan(-m.rawStep(), content)
-	case "l", "right":
+	case nk.PanRight.Matches(key):
 		m.rawPan(m.rawStep(), content)
-	case "0":
+	case nk.PanStart.Matches(key):
 		m.rawLeft = 0
-	case "$":
+	case nk.PanEnd.Matches(key):
 		m.rawPan(rawWidest(content), content)
-	case "home":
+	case nk.Top.Matches(key):
 		m.rawTop = 0
-	case "G", "end":
+	case nk.Bottom.Matches(key):
 		m.rawScroll(lines, lines)
 	}
 	return nil
@@ -232,12 +233,13 @@ func (m *Root) rawView() tea.View {
 	for len(out) < h-1 {
 		out = append(out, "")
 	}
-	hint := "RAW — f or esc leaves  y copy  q quit"
+	leave := shared.Keys.Raw.Leave.Hint()
+	hint := "RAW — " + leave + "  y copy  q quit"
 	switch {
 	case m.rawWrap:
-		hint = "RAW — w unwrap  f or esc leaves  y copy  q quit"
+		hint = "RAW — w unwrap  " + leave + "  y copy  q quit"
 	case m.width > 0 && rawWidest(lines) > m.width:
-		hint = "RAW — h/l pan  w wrap  f or esc leaves  y copy  q quit"
+		hint = "RAW — h/l pan  w wrap  " + leave + "  y copy  q quit"
 		if m.rawLeft > 0 {
 			hint = "col " + strconv.Itoa(m.rawLeft+1) + "  " + hint
 		}

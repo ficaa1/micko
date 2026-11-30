@@ -280,14 +280,15 @@ func (m *Model) handleKey(key string) tea.Cmd {
 	if m.tab == "summary" && m.handleSummaryKey(key) {
 		return nil
 	}
-	switch key {
-	case "tab":
+	dk, nk, gk := shared.Keys.Detail, shared.Keys.Nav, shared.Keys.Global
+	switch {
+	case dk.NextSection.Matches(key):
 		m.showSection(nextTab(m.tab))
 		return nil
-	case "shift+tab":
+	case dk.PrevSection.Matches(key):
 		m.showSection(prevTab(m.tab))
 		return nil
-	case "esc":
+	case gk.Back.Matches(key):
 		// A find is cleared before esc leaves the workflow, so the key
 		// undoes the last thing the reader set up, one thing at a time.
 		if m.tab == "nodes" && m.find.active() {
@@ -299,12 +300,12 @@ func (m *Model) handleKey(key string) tea.Cmd {
 			return nil
 		}
 		return backCmd()
-	case "v":
+	case dk.Reveal.Matches(key):
 		// Explicit, session-only reveal of redacted values: every section
 		// that masks a value shares it.
 		m.revealResource = !m.revealResource
 		return nil
-	case "p":
+	case dk.Phase.Matches(key):
 		// Narrow the nodes tab to one phase. It belongs to that tab only:
 		// the summary and the resource have no rows to filter.
 		if m.tab == "nodes" {
@@ -313,7 +314,7 @@ func (m *Model) handleKey(key string) tea.Cmd {
 			m.rebuildNodes("")
 		}
 		return nil
-	case "s":
+	case dk.Sort.Matches(key):
 		// Cycle the sibling order in the nodes tree. Like p, it belongs to
 		// that tab only: the summary and the resource have no rows to order.
 		// The cursor stays on its node, wherever the new order puts it.
@@ -325,32 +326,32 @@ func (m *Model) handleKey(key string) tea.Cmd {
 			m.handleEventsKey(key)
 		}
 		return nil
-	case "h":
+	case dk.Skipped.Matches(key):
 		// Toggle the skipped branches. A deployment workflow is mostly
 		// skipped nodes, so this is the difference between a readable tree
 		// and forty lines of "when 'false' evaluated false".
 		m.hideSkipped = !m.hideSkipped
 		m.rebuildNodes(m.selectedID())
 		return nil
-	case "j", "down":
+	case nk.Down.Matches(key):
 		m.scrollBy(1)
 		return nil
-	case "k", "up":
+	case nk.Up.Matches(key):
 		m.scrollBy(-1)
 		return nil
-	case "pgdown", "ctrl+d":
+	case nk.PageDown.Matches(key):
 		m.scrollBy(m.pageStep())
 		return nil
-	case "pgup", "ctrl+u":
+	case nk.PageUp.Matches(key):
 		m.scrollBy(-m.pageStep())
 		return nil
-	case "home":
+	case nk.Top.Matches(key):
 		m.jumpTo(0)
 		return nil
-	case "G", "end":
+	case nk.Bottom.Matches(key):
 		m.jumpTo(m.scrollMax())
 		return nil
-	case "l", "enter":
+	case dk.Logs.Matches(key):
 		if m.tab == "explain" {
 			return m.explainLogsCmd()
 		}
@@ -546,30 +547,36 @@ func (m *Model) PaneTitle() string {
 	return title
 }
 
-// Hints is the detail key contract, mirrored by the `?` overlay.
+// Hints is the compact detail footer; the rest live in `?`.
 //
 // An archived run is a record, not a live workflow: no action applies to it,
 // so its hints never offer one.
 func (m *Model) Hints() string {
-	var h string
 	switch m.tab {
 	case "nodes":
-		h = m.nodesHints()
+		return m.nodesHints()
 	case "timeline":
-		h = m.timelineHints()
+		return m.timelineHints()
 	case "explain":
-		h = m.explainHints()
+		return m.explainHints()
 	case "events":
-		h = m.eventsHints()
+		return m.eventsHints()
 	case "summary":
-		h = m.summaryHints()
+		return m.summaryHints()
 	default:
-		h = "tab section  1-9 jump  v reveal  y copy  a actions  f raw  r refresh  esc back"
+		dk, gk := shared.Keys.Detail, shared.Keys.Global
+		reveal := dk.Reveal
+		if m.revealResource {
+			reveal = reveal.WithDesc("redact")
+		}
+		return shared.FooterHints(
+			dk.NextSection,
+			reveal,
+			gk.Copy.WithFooter(true),
+			gk.Actions.WithDisabled(m.archived),
+			gk.Back,
+		)
 	}
-	if m.archived {
-		h = strings.Replace(h, "  a actions", "", 1)
-	}
-	return h
 }
 
 // TextEntry reports whether the pane owns printable keys: the find input is

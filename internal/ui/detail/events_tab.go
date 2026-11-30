@@ -127,8 +127,9 @@ func (m *Model) eventRows() []eventRow {
 // handleEventsKey handles the keys only the Events section binds: s for the
 // order and / for the filter.
 func (m *Model) handleEventsKey(key string) {
-	switch key {
-	case "s":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.Sort.Matches(key):
 		if m.ev.order == eventsNewest {
 			m.ev.order = eventsWarningsFirst
 		} else {
@@ -136,7 +137,7 @@ func (m *Model) handleEventsKey(key string) {
 		}
 		m.ev.stale = true
 		m.ev.top = 0
-	case "/":
+	case dk.Find.Matches(key):
 		m.ev.editing = true
 	}
 }
@@ -299,19 +300,23 @@ func (m *Model) podNamesKnown() bool {
 	return !pods
 }
 
-// eventsHints is the footer for the Events section.
+// eventsHints is the compact footer for the Events section.
 func (m *Model) eventsHints() string {
 	if m.ev.editing {
 		return "type to filter  enter keep  esc clear"
 	}
-	h := []string{"tab section", "1-9 jump", "j/k scroll", "s " + otherOrder(m.ev.order), "/ filter"}
+	dk, gk := shared.Keys.Detail, shared.Keys.Global
+	back := gk.Back
 	if m.ev.filter != "" {
-		h = append(h, "esc clear filter")
-	} else {
-		h = append(h, "esc back")
+		back = back.WithDesc("clear filter")
 	}
-	h = append(h, "y copy", "f raw", "r refresh")
-	return strings.Join(h, "  ")
+	return shared.FooterHints(
+		dk.NextSection,
+		dk.Sort.WithDesc(otherOrder(m.ev.order)).WithFooter(true),
+		dk.Find.WithDesc("filter"),
+		back,
+		gk.Refresh,
+	)
 }
 
 // otherOrder names the order s switches to.

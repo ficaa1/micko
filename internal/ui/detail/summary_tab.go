@@ -5,23 +5,26 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
 // handleSummaryKey pans and wraps the summary's lines, and reports whether
 // it took key.
 func (m *Model) handleSummaryKey(key string) bool {
-	switch key {
-	case "w":
+	dk, nk := shared.Keys.Detail, shared.Keys.Nav
+	switch {
+	case dk.Wrap.Matches(key):
 		m.summaryWrap = !m.summaryWrap
 		m.summaryLeft = 0
 		m.jumpTo(m.summaryTop)
-	case "h", "left":
+	case nk.PanLeft.Matches(key):
 		m.summaryPan(-m.summaryStep())
-	case "l", "right":
+	case nk.PanRight.Matches(key):
 		m.summaryPan(m.summaryStep())
-	case "0":
+	case nk.PanStart.Matches(key):
 		m.summaryLeft = 0
-	case "$":
+	case nk.PanEnd.Matches(key):
 		m.summaryPan(m.summaryWidest())
 	default:
 		return false
@@ -99,12 +102,23 @@ func (m *Model) summaryStatusLine() string {
 }
 
 func (m *Model) summaryHints() string {
-	pan := ""
-	switch {
-	case m.summaryWrap:
-		pan = "  w unwrap"
-	case m.summaryCut():
-		pan = "  h/l pan  w wrap"
+	dk, nk, gk := shared.Keys.Detail, shared.Keys.Nav, shared.Keys.Global
+	cut := !m.summaryWrap && m.summaryCut()
+	wrap := dk.Wrap.WithFooter(m.summaryWrap || cut)
+	if m.summaryWrap {
+		wrap = wrap.WithDesc("unwrap")
 	}
-	return "tab section  1-9 jump" + pan + "  v reveal  y copy  a actions  f raw  r refresh  esc back"
+	reveal := dk.Reveal
+	if m.revealResource {
+		reveal = reveal.WithDesc("redact")
+	}
+	return shared.FooterHints(
+		dk.NextSection,
+		nk.PanLeft.WithFooter(cut),
+		wrap,
+		reveal,
+		gk.Copy.WithFooter(true),
+		gk.Actions.WithDisabled(m.archived),
+		gk.Back,
+	)
 }

@@ -362,10 +362,10 @@ func TestFindCountsMatchesAmongHiddenSkipped(t *testing.T) {
 	}
 }
 
-// The footer names the tab's keys and what h would change.
+// The footer names the tab's compact keys and what h would change.
 func TestNodesHints(t *testing.T) {
 	m := demoModel(t, "demo-deploy-multi-layer", 120, 30)
-	for _, key := range []string{"h show 16 skipped", "space fold", "i info", "/ find", "s sort", "p phase", "l logs"} {
+	for _, key := range []string{"tab section", "space fold", "i info", "/ find", "h show 16 skipped", "l logs", "a actions", "esc back"} {
 		if !strings.Contains(m.Hints(), key) {
 			t.Errorf("hints %q lack %q", m.Hints(), key)
 		}
