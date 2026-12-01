@@ -12,20 +12,20 @@ import (
 // which tab and shift+tab cycle through and which 1..9 index.
 
 // section is one detail section: the ID the model keeps as its tab, the
-// title the strip shows, and the capital letter that jumps to it from
-// anywhere in the detail pane and opens the workflow on it from the list.
+// title the strip shows, and the list's binding that opens the workflow on
+// it, which also jumps to it from anywhere in the detail pane.
 type section struct {
 	id    string
 	title string
-	key   string
+	jump  shared.Binding
 }
 
 // sections is the tab strip, in order. The position is the digit key.
 var sections = []section{
 	{id: "nodes", title: "Nodes"},
-	{id: "timeline", title: "Timeline", key: "T"},
-	{id: "explain", title: "Explain", key: "X"},
-	{id: "events", title: "Events", key: "E"},
+	{id: "timeline", title: "Timeline", jump: shared.Keys.List.Timeline},
+	{id: "explain", title: "Explain", jump: shared.Keys.List.Explain},
+	{id: "events", title: "Events", jump: shared.Keys.List.Events},
 	{id: "resource", title: "Resource"},
 	{id: "summary", title: "Summary"},
 }
@@ -71,7 +71,7 @@ func sectionForKey(key string) (string, bool) {
 		return "", false
 	}
 	for _, s := range sections {
-		if s.key != "" && s.key == key {
+		if s.jump.Matches(key) {
 			return s.id, true
 		}
 	}

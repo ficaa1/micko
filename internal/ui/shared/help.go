@@ -91,7 +91,7 @@ func helpLines() []string {
 		"Kinds     :cron :tmpl :cwftmpl :aw  enter its workflows",
 		"          " + kk.Info.Primary() + " info panel  " + kk.Reveal.Primary() + " hide / reveal values  " + gk.Raw.Primary() + " manifest",
 		"",
-		"Detail    " + dk.NextSection.Primary() + " / " + dk.PrevSection.Primary() + " section  1-9 section  T / X / E jump  " + gk.Refresh.Hint(),
+		"Detail    " + dk.NextSection.Primary() + " / " + dk.PrevSection.Primary() + " section  1-9 section  " + lk.Timeline.Primary() + " / " + lk.Explain.Primary() + " / " + lk.Events.Primary() + " jump  " + gk.Refresh.Hint(),
 		"          " + gk.Actions.Hint() + "  " + dk.Reveal.Primary() + " hide / reveal values  " + gk.Copy.Hint() + "  " + gk.Raw.Hint(),
 		"Nodes     enter / " + dk.Logs.Hint() + "  " + dk.Fold.Hint() + "  left / right fold / unfold",
 		"          " + dk.Info.Hint() + "  " + dk.Find.Hint() + "  " + dk.NextMatch.Primary() + " / " + dk.PrevMatch.Primary() + " next / previous  " + dk.Skipped.Hint() + "  " + dk.Sort.Hint() + "  " + dk.Phase.Hint(),

@@ -527,7 +527,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		gk := shared.Keys.Global
 		// Ctrl-C quits globally, including while a child modal owns input.
 		if gk.QuitForce.Matches(key) {
-			return m.handleKey(msg)
+			return m, m.quit()
 		}
 		// A non-idle action modal owns all remaining input.
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
@@ -1216,19 +1216,6 @@ func (m *Root) logSummary() string {
 		return "stream error: " + st.lastErr.Error()
 	default:
 		return "stream ended (" + plural(st.received, "record") + ")"
-	}
-}
-
-func (m *Root) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if key == "ctrl+c" {
-		return m, m.quit()
-	}
-	switch key {
-	case "esc":
-		return m, m.back()
-	default:
-		return m, nil
 	}
 }
 
