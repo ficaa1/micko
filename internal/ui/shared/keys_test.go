@@ -17,6 +17,11 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 	navPan := []Binding{
 		km.Nav.PanLeft, km.Nav.PanRight, km.Nav.PanStart, km.Nav.PanEnd,
 	}
+	// The detail pane jumps to a section by digit or by the list's letters.
+	sectionJumps := []Binding{
+		{Keys: []string{"1", "2", "3", "4", "5", "6"}, HelpKey: "1-6"},
+		km.List.Timeline, km.List.Explain, km.List.Events,
+	}
 
 	scopes := []struct {
 		name     string
@@ -32,14 +37,14 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 			km.Global.Actions, km.Global.Refresh, km.Global.Namespace, km.Global.AllNS,
 			km.Kind.Open, km.Kind.Info, km.Kind.Filter, km.Kind.Sort, km.Kind.Reveal, km.Kind.Clear,
 		})},
-		{"detail nodes", concat(alwaysGlobal, navVertical, []Binding{
+		{"detail nodes", concat(alwaysGlobal, navVertical, sectionJumps, []Binding{
 			km.Global.Actions, km.Global.Refresh, km.Global.Back,
 			km.Detail.NextSection, km.Detail.PrevSection, km.Detail.Logs,
 			km.Detail.Fold, km.Detail.FoldLeft, km.Detail.FoldRight,
 			km.Detail.Info, km.Detail.Find, km.Detail.NextMatch, km.Detail.PrevMatch,
 			km.Detail.Skipped, km.Detail.Sort, km.Detail.Phase, km.Detail.Reveal,
 		})},
-		{"detail summary", concat(alwaysGlobal, navVertical, navPan, []Binding{
+		{"detail summary", concat(alwaysGlobal, navVertical, navPan, sectionJumps, []Binding{
 			km.Global.Actions, km.Global.Refresh, km.Global.Back,
 			km.Detail.NextSection, km.Detail.PrevSection, km.Detail.Reveal, km.Detail.Wrap,
 		})},
@@ -56,7 +61,13 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 		{"resource action menu", concat([]Binding{km.Nav.Up, km.Nav.Down, km.Global.Back, km.Actions.Select}, []Binding{
 			km.Actions.Submit, km.Actions.Suspend, km.Actions.Resume,
 		})},
-		{"raw view", concat([]Binding{km.Global.QuitForce, km.Global.Quit, km.Global.Copy}, navVertical, navPan, []Binding{
+		{"workflow action confirmation", []Binding{
+			km.Nav.Up, km.Nav.Down, km.Global.Back,
+			km.Actions.Confirm, km.Actions.Cancel, km.Actions.EditParam, km.Actions.Memoized,
+		}},
+		{"help overlay", concat([]Binding{km.Global.QuitForce, km.Global.Help, km.Global.Back, km.Global.Quit}, navVertical)},
+		{"raw view", concat([]Binding{km.Global.QuitForce, km.Global.Quit, km.Global.Copy}, navPan, []Binding{
+			km.Nav.Down, km.Nav.Up, km.Raw.PageDown, km.Nav.PageUp, km.Nav.Top, km.Nav.Bottom,
 			km.Raw.Leave, km.Raw.Wrap,
 		})},
 	}
