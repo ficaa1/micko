@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.1
+
+- Some keys have changed. In the action menu `r` resumes, `R` retries (it
+  was `r`) and `s` submits a template or runs a cron workflow now (it was
+  `g`). Full screen is `F` or `ctrl+f` (it was `f`), and in logs `f`
+  follows (it was `t`).
+- The action menu is a list: `↑`/`↓` or `j`/`k` choose and `enter`
+  selects, and the quick-keys still work. The selected action stays on
+  screen in a short terminal. When the terminal is too small to show the
+  action and its target, only `esc` and `n` are taken.
+- Footers show fewer hints and drop whole hints when the terminal is
+  narrow. `?` lists every key and scrolls with `j`/`k` when it is taller
+  than the pane.
+- In a cron or template drill-down, `esc` clears the marks before it
+  returns to the list.
+- `?` does nothing in the full-screen view, where its help would be
+  hidden.
+
 ## 0.9.0
 
 - Profile setup is part of the TUI. With no profiles micko opens it, and the
