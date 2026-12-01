@@ -502,10 +502,19 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 		// Too narrow to name the action, the menu takes no key but esc.
 		m := c.open(t)
 		deliver(m, typeKeys(m, "a"))
-		m.Update(tea.WindowSizeMsg{Width: 20, Height: 30})
+		m.Update(tea.WindowSizeMsg{Width: 12, Height: 30})
 		keys(m, "j", "enter", "y", "D")
 		if m.actionView.State() != actions.StateMenu {
 			t.Fatalf("%s: a key acted on a menu too narrow to read", c.name)
+		}
+		// Narrow but readable, the first action confirms.
+		m = c.open(t)
+		m.Update(tea.WindowSizeMsg{Width: 42, Height: 24})
+		deliver(m, typeKeys(m, "a"))
+		keys(m, "enter")
+		opened := m.actionView.State()
+		if keys(m, "y"); opened == actions.StateMenu || m.actionView.State() == opened {
+			t.Fatalf("%s: a readable confirmation at 42x24 ignored enter or y:\n%s", c.name, screen(m))
 		}
 	}
 }

@@ -2,7 +2,6 @@ package actions
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -508,7 +507,7 @@ func (m *Model) Hints() string {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok && (m.fits() || shared.Keys.Global.Back.Matches(key.String())) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && (m.fits() || shared.Keys.Global.Back.Matches(key.String()) || shared.Keys.Actions.Cancel.Matches(key.String())) {
 		switch m.state {
 		case StateMenu:
 			m.updateMenu(key)
@@ -803,38 +802,67 @@ func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 // zero, nothing of the pane is visible.
 func (m *Model) SetRows(n int) { m.rows = n }
 
-// minWidth is the narrowest terminal whose pane names the action and its
-// targets in full.
-const minWidth = 44
-
-// fits reports whether the pane shows what a key would act on: a menu its
-// selected row, a confirmation its verb and target. When it does not, only
-// esc is taken. Outcomes and refusals act on nothing, so they always fit.
+// fits reports whether the pane shows what a key would act on, unclipped:
+// a menu its selected row, a confirmation the target's name and the line
+// naming the action. When it does not, only the cancel keys are taken.
+// Outcomes and refusals act on nothing, so they always fit.
 func (m *Model) fits() bool {
 	switch m.state {
 	case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
 	default:
 		return true
 	}
-	if m.rows < 0 || (m.width > 0 && m.width < minWidth) {
+	if m.rows < 0 {
 		return false
 	}
-	return m.rows == 0 || m.state == StateMenu || m.rows >= m.rowsToName()
-}
-
-// rowsToName is how many rows from the top of a confirmation reach the line
-// that names the action; the target is named above it.
-func (m *Model) rowsToName() int {
-	if m.resource != nil {
-		// Kind, target, server and profile, then the line saying what happens.
-		return 5
-	}
-	for i, l := range strings.Split(ansi.Strip(render(m)), "\n") {
-		if strings.HasPrefix(l, "action:") {
-			return i + 1
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	for _, n := range m.namingLines(lines) {
+		if n.index < 0 || (m.rows > 0 && n.index >= m.rows) {
+			return false
+		}
+		// The border and its padding take four columns.
+		if m.width > 0 && n.width > m.width-4 {
+			return false
 		}
 	}
-	return math.MaxInt
+	return true
+}
+
+// namingLine is a pane line that must be seen, by index (-1 when missing),
+// and the columns of it that must be seen.
+type namingLine struct{ index, width int }
+
+// namingLines are the pane lines that say what a key would act on.
+func (m *Model) namingLines(lines []string) []namingLine {
+	whole := func(p string) namingLine {
+		for i, l := range lines {
+			if strings.HasPrefix(l, p) {
+				return namingLine{i, ansi.StringWidth(l)}
+			}
+		}
+		return namingLine{-1, 0}
+	}
+	// A target line ends in its UID; the namespace and name are what must show.
+	name := func() namingLine {
+		n := whole("target:")
+		n.width = min(n.width, ansi.StringWidth("target: "+shared.Sanitize(m.ref.Namespace)+"/"+shared.Sanitize(m.ref.Name)))
+		return n
+	}
+	switch {
+	case m.state == StateMenu:
+		return []namingLine{whole("> [")}
+	case m.resource != nil:
+		// Kind, target, server and profile, then the line saying what happens.
+		n := namingLine{-1, 0}
+		if len(lines) > 4 {
+			n = namingLine{4, ansi.StringWidth(lines[4])}
+		}
+		return []namingLine{name(), n}
+	case m.bulk:
+		return []namingLine{whole("targets:"), whole("action:")}
+	default:
+		return []namingLine{name(), whole("action:")}
+	}
 }
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }
