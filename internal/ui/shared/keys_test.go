@@ -65,6 +65,7 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 			km.Global.QuitForce, km.Nav.Up, km.Nav.Down, km.Global.Back, km.Actions.Select,
 			km.Actions.Confirm, km.Actions.Cancel, km.Actions.EditParam, km.Actions.Memoized,
 		}},
+		{"final delete", []Binding{km.Global.QuitForce, km.Actions.DeleteFinal}},
 		{"help overlay", concat([]Binding{km.Global.QuitForce, km.Global.Help, km.Global.Back, km.Global.Quit}, navVertical)},
 		{"raw view", concat([]Binding{km.Global.QuitForce, km.Global.Quit, km.Global.Help, km.Global.Copy}, navPan, []Binding{
 			km.Nav.Down, km.Nav.Up, km.Raw.PageDown, km.Nav.PageUp, km.Nav.Top, km.Nav.Bottom,
@@ -92,8 +93,10 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 		km.Actions.Resume, km.Actions.Suspend, km.Actions.Retry, km.Actions.Resubmit,
 		km.Actions.Stop, km.Actions.Terminate, km.Actions.Delete, km.Actions.Submit,
 	} {
-		if b.Matches(km.Actions.Confirm.Primary()) {
-			t.Errorf("action %q shares confirmation key %q", b.Desc, km.Actions.Confirm.Primary())
+		for _, k := range km.Actions.Confirm.Keys {
+			if b.Matches(k) {
+				t.Errorf("action %q shares confirmation key %q", b.Desc, k)
+			}
 		}
 	}
 }
