@@ -246,19 +246,20 @@ func treeFoldKey(key string, rows []FlatRow, cursor *int) (id string, fold, ok b
 		return "", false, false
 	}
 	r := rows[*cursor]
-	switch key {
-	case "space":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.Fold.Matches(key):
 		if r.HasChildren {
 			return r.Row.NodeID, !r.Folded, true
 		}
-	case "left":
+	case dk.FoldLeft.Matches(key):
 		switch {
 		case r.HasChildren && !r.Folded:
 			return r.Row.NodeID, true, true
 		case r.Parent >= 0:
 			*cursor = r.Parent
 		}
-	case "right":
+	case dk.FoldRight.Matches(key):
 		switch {
 		case r.Folded:
 			return r.Row.NodeID, false, true
