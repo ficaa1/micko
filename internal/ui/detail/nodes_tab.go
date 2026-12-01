@@ -219,18 +219,19 @@ func (m *Model) foldOlderAttempts(retry OutlineRow) {
 
 // handleNodesKey handles the keys only the nodes tab binds.
 func (m *Model) handleNodesKey(key string) {
-	switch key {
-	case "space", "left", "right":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.Fold.Matches(key) || dk.FoldLeft.Matches(key) || dk.FoldRight.Matches(key):
 		if id, fold, ok := treeFoldKey(key, m.nodes, &m.nodeCursor); ok {
 			m.setFold(id, fold)
 		}
-	case "i":
+	case dk.Info.Matches(key):
 		m.showInfo = !m.showInfo
-	case "/":
+	case dk.Find.Matches(key):
 		m.find = nodeFind{editing: true}
-	case "n":
+	case dk.NextMatch.Matches(key):
 		m.stepMatch(1)
-	case "N":
+	case dk.PrevMatch.Matches(key):
 		m.stepMatch(-1)
 	}
 }
@@ -245,19 +246,20 @@ func treeFoldKey(key string, rows []FlatRow, cursor *int) (id string, fold, ok b
 		return "", false, false
 	}
 	r := rows[*cursor]
-	switch key {
-	case "space":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.Fold.Matches(key):
 		if r.HasChildren {
 			return r.Row.NodeID, !r.Folded, true
 		}
-	case "left":
+	case dk.FoldLeft.Matches(key):
 		switch {
 		case r.HasChildren && !r.Folded:
 			return r.Row.NodeID, true, true
 		case r.Parent >= 0:
 			*cursor = r.Parent
 		}
-	case "right":
+	case dk.FoldRight.Matches(key):
 		switch {
 		case r.Folded:
 			return r.Row.NodeID, false, true
@@ -624,37 +626,43 @@ func plural(n int, word string) string {
 	return strconv.Itoa(n) + " " + word + "s"
 }
 
-// nodesHints is the footer for the nodes tab. It names what the keys would
-// change right now: h says whether it shows or hides the skipped rows and
-// how many there are, and a find puts its own keys first.
+// nodesHints is the compact footer for the nodes tab. It names what the keys
+// would change right now: h says whether it shows or hides the skipped rows
+// and how many there are, and a find puts its own keys first.
 func (m *Model) nodesHints() string {
 	if m.find.editing {
 		return "enter jump  esc cancel"
 	}
-	var h []string
-	if m.find.committed {
-		h = append(h, "n next", "N previous", "esc clear find")
-	}
-	h = append(h, "tab section", "space fold")
+	dk, gk := shared.Keys.Detail, shared.Keys.Global
+	info := dk.Info
 	if m.showInfo {
-		h = append(h, "i hide info", "v reveal")
-	} else {
-		h = append(h, "i info")
+		info = info.WithDesc("hide info")
 	}
-	h = append(h, "/ find")
+	reveal := dk.Reveal.WithFooter(m.showInfo)
+	if m.revealResource {
+		reveal = reveal.WithDesc("redact")
+	}
+	skipped := dk.Skipped
 	switch {
 	case !m.hideSkipped:
-		h = append(h, "h hide skipped")
+		skipped = skipped.WithDesc("hide skipped").WithFooter(true)
 	case m.hiddenSkipped > 0:
-		h = append(h, "h show "+strconv.Itoa(m.hiddenSkipped)+" skipped")
-	default:
-		h = append(h, "h show skipped")
+		skipped = skipped.WithDesc("show " + strconv.Itoa(m.hiddenSkipped) + " skipped").WithFooter(true)
 	}
-	h = append(h, "s sort", "p phase", "l logs", "a actions", "r refresh", "f raw")
-	if !m.find.committed {
-		h = append(h, "esc back")
-	}
-	return strings.Join(h, "  ")
+	return shared.FooterHints(
+		dk.NextMatch.WithFooter(m.find.committed),
+		dk.PrevMatch.WithFooter(m.find.committed),
+		gk.Back.WithDesc("clear find").WithFooter(m.find.committed),
+		dk.NextSection,
+		dk.Fold,
+		info,
+		reveal,
+		dk.Find,
+		skipped,
+		dk.Logs,
+		gk.Actions.WithDisabled(m.archived),
+		gk.Back.WithDisabled(m.find.committed),
+	)
 }
 
 // nodesRawLines is the tab as plain text for the full-screen view and the

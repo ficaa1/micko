@@ -24,19 +24,19 @@ func TestResourceActionJourneys(t *testing.T) {
 		name, command, key, kind, namespace, verb, fail string
 		readonly, demo, hide                            bool
 	}{
-		{name: "template", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit"},
-		{name: "cluster template", command: "cwftmpl", key: "g", kind: "ClusterWorkflowTemplate", namespace: "ns", verb: "submit"},
-		{name: "cron run now", command: "cron", key: "g", kind: "CronWorkflow", namespace: "other", verb: "submit"},
+		{name: "template", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit"},
+		{name: "cluster template", command: "cwftmpl", key: "s", kind: "ClusterWorkflowTemplate", namespace: "ns", verb: "submit"},
+		{name: "cron run now", command: "cron", key: "s", kind: "CronWorkflow", namespace: "other", verb: "submit"},
 		{name: "cron suspend", command: "cron", key: "z", kind: "CronWorkflow", namespace: "other", verb: "suspend"},
-		{name: "cron resume", command: "cron", key: "u", kind: "CronWorkflow", namespace: "other", verb: "resume"},
-		{name: "replacement", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "uid"},
-		{name: "required value", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "required"},
-		{name: "ambiguous response", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "broken"},
+		{name: "cron resume", command: "cron", key: "r", kind: "CronWorkflow", namespace: "other", verb: "resume"},
+		{name: "replacement", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "uid"},
+		{name: "required value", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "required"},
+		{name: "ambiguous response", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "broken"},
 		{name: "forbidden write", command: "cron", key: "z", kind: "CronWorkflow", namespace: "other", verb: "suspend", fail: "forbidden"},
-		{name: "stale list", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "stale"},
-		{name: "read only", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", readonly: true},
-		{name: "demo", command: "cron", key: "g", kind: "CronWorkflow", namespace: "other", verb: "submit", demo: true},
-		{name: "redacted edit", command: "tmpl", key: "g", kind: "WorkflowTemplate", namespace: "other", verb: "submit", hide: true},
+		{name: "stale list", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", fail: "stale"},
+		{name: "read only", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", readonly: true},
+		{name: "demo", command: "cron", key: "s", kind: "CronWorkflow", namespace: "other", verb: "submit", demo: true},
+		{name: "redacted edit", command: "tmpl", key: "s", kind: "WorkflowTemplate", namespace: "other", verb: "submit", hide: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -218,7 +218,7 @@ func TestResourceConfirmationFitsTerminal(t *testing.T) {
 			}
 			f.WorkflowTemplates = []core.WorkflowTemplate{{Namespace: "demo", Name: "template", UID: "uid", Arguments: args}}
 			runLine(m, "tmpl")
-			deliver(m, typeKeys(m, "ag"))
+			deliver(m, typeKeys(m, "as"))
 			for range 29 {
 				typeKeys(m, "j")
 			}
@@ -243,7 +243,7 @@ func TestResourceReplyCannotCrossScope(t *testing.T) {
 			m, f := demoRoot(t)
 			m.actionOpts = actions.Options{AllowActions: true}
 			runLine(m, "tmpl")
-			typeKeys(m, "ag")
+			typeKeys(m, "as")
 			cmd := typeKeys(m, "y")
 			msgs := runCmd(cmd)
 			if len(msgs) != 1 {

@@ -18,7 +18,7 @@ func scrollModel(t *testing.T, n int) *Model {
 	return m
 }
 
-// Space pauses, t resumes, and G returns to the newest line. The status
+// Space pauses, f resumes, and G returns to the newest line. The status
 // cell says which state the pane is in; pausing is a pure key-side change
 // that asks the root for nothing.
 func TestPauseAndResumeKeys(t *testing.T) {
@@ -28,7 +28,7 @@ func TestPauseAndResumeKeys(t *testing.T) {
 		want string
 	}{
 		{' ', "PAUSED · paused"},
-		{'t', "FOLLOWING · follow"},
+		{'f', "FOLLOWING · follow"},
 		{' ', "PAUSED · paused"},
 		{'G', "FOLLOWING · follow"},
 	} {

@@ -89,12 +89,13 @@ func (m *Model) tlFlatRows() []FlatRow {
 // handleTimelineKey handles the keys only the timeline binds: the fold
 // keys, as on the nodes tab, and the info panel.
 func (m *Model) handleTimelineKey(key string) {
-	switch key {
-	case "space", "left", "right":
+	dk := shared.Keys.Detail
+	switch {
+	case dk.Fold.Matches(key) || dk.FoldLeft.Matches(key) || dk.FoldRight.Matches(key):
 		if id, fold, ok := treeFoldKey(key, m.tlFlatRows(), &m.tlCursor); ok {
 			m.setFold(id, fold)
 		}
-	case "i":
+	case dk.Info.Matches(key):
 		m.showInfo = !m.showInfo
 	}
 }
@@ -231,16 +232,26 @@ func (m *Model) timelineStatusLine() string {
 	return t.Dim.Render(s)
 }
 
-// timelineHints is the footer for the timeline.
+// timelineHints is the compact footer for the timeline.
 func (m *Model) timelineHints() string {
-	h := []string{"tab section", "1-9 jump", "space fold"}
+	dk, gk := shared.Keys.Detail, shared.Keys.Global
+	info := dk.Info
 	if m.showInfo {
-		h = append(h, "i hide info", "v reveal")
-	} else {
-		h = append(h, "i info")
+		info = info.WithDesc("hide info")
 	}
-	h = append(h, "l logs", "a actions", "r refresh", "f raw", "esc back")
-	return strings.Join(h, "  ")
+	reveal := dk.Reveal.WithFooter(m.showInfo)
+	if m.revealResource {
+		reveal = reveal.WithDesc("redact")
+	}
+	return shared.FooterHints(
+		dk.NextSection,
+		dk.Fold,
+		info,
+		reveal,
+		dk.Logs,
+		gk.Actions.WithDisabled(m.archived),
+		gk.Back,
+	)
 }
 
 // timelineRawLines is the section as plain text for the full-screen view

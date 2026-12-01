@@ -222,13 +222,13 @@ func TestRootKeyboardActionReachesExecutorAndRendersOutcome(t *testing.T) {
 		flash  string
 		shown  string
 	}{
-		{"resume", []string{"a", "u"}, nil, "resume confirmed", "wf"},
+		{"resume", []string{"a", "r"}, nil, "resume confirmed", "wf"},
 		{"resubmit with an override", []string{"a", "b", "e", "x", "enter"}, []string{"revision=427c333x"}, "resubmit confirmed", "wf-again"},
 		{"resubmit with a pasted override", []string{"a", "b", "e", "paste:-29137b6", "enter"}, []string{"revision=427c333-29137b6"}, "resubmit confirmed", "wf-again"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			wf := workflowFixture("wf")
-			wf.Summary.Suspended = c.keys[1] == "u"
+			wf.Summary.Suspended = c.keys[1] == "r"
 			if c.keys[1] == "b" {
 				wf.Summary.Phase = "Failed"
 				wf.Summary.Arguments = []core.Argument{{Name: "revision", Value: "427c333", HasValue: true}}

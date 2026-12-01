@@ -1,22 +1,22 @@
 == nothing loaded
 Detail
 (no workflow loaded)
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 
 == loading
 Detail demo-nightly-report
 loading detail…
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 ✗ Failed
 == error
 Detail demo-nightly-report
 detail error: forbidden: RBAC
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 ✗ Failed
 == not found
 Detail demo-nightly-report
 workflow no longer available
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 ✗ Failed
 == summary
 Detail demo-nightly-report
@@ -28,7 +28,7 @@ uid:       synthetic-uid-demo-nightly-report
 phase:     ✗ Failed
 message:   child 'transform' failed
 labels:    schedule=nightly, team=data
-tab section  1-9 jump  v reveal  y copy  a actions  f raw  r refresh  esc back
+tab section  v redact  y copy  a actions  esc back
 ✗ Failed
 == summary, suspended
 Detail demo-release-gate
@@ -39,7 +39,7 @@ namespace: demo
 uid:       synthetic-uid-demo-release-gate
 phase:     ● Running  (suspended: waiting for a resume)
 labels:    env=prod, team=platform, workflows.argoproj.io/phase=Running, workflows.argoproj.io/workflow-template=release
-tab section  1-9 jump  h/l pan  w wrap  v reveal  y copy  a actions  f raw  r refresh  esc back
+tab section  h/l pan  w wrap  v redact  y copy  a actions  esc back
 ● Running
 == summary, archived
 Detail demo-nightly-report (archived)
@@ -52,7 +52,7 @@ uid:       synthetic-uid-demo-nightly-report
 phase:     ✗ Failed
 message:   child 'transform' failed
 labels:    schedule=nightly, team=data
-tab section  1-9 jump  h/l pan  w wrap  v reveal  y copy  f raw  r refresh  esc back
+tab section  h/l pan  w wrap  v redact  y copy  esc back
 ✗ Failed
 == resource
 Detail redact-wf
@@ -68,7 +68,7 @@ spec:
     parameters:
       - name: api-key
         value: sk-1234567890abcdef123456
-tab section  1-9 jump  v reveal  y copy  a actions  f raw  r refresh  esc back
+tab section  v redact  y copy  a actions  esc back
 ✓ Succeeded
 == nodes, offloaded
 Detail fixture-offloaded
@@ -76,7 +76,7 @@ Detail fixture-offloaded
 
 node status unavailable
 node status offloaded and not hydrated by the server
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 ● Running
 == nodes, not started
 Detail pending
@@ -84,5 +84,5 @@ Detail pending
 
 0 nodes · sort pipeline
 (no nodes yet — workflow not started)
-tab section  space fold  i info  / find  h show skipped  s sort  p phase  l logs  a actions  r refresh  f raw  esc back
+tab section  space fold  i info  / find  l logs  a actions  esc back
 ○ Pending

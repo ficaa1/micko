@@ -98,13 +98,28 @@ func (f Frame) BodyHeight() int {
 	if f.Height <= 0 {
 		return 0
 	}
-	chrome := bandRows + f.titleRows() + f.perchRows() + f.floorRows()
-	if n := f.Height - chrome; n > 0 {
+	if n := f.Height - f.chromeRows(); n > 0 {
 		return n
 	}
 	// Never zero: a frame this short is unusable anyway, and one content
 	// line is more honest than an empty pane.
 	return 1
+}
+
+// VisibleBodyRows is how many body rows reach the terminal once the frame is
+// clamped to its height, which keeps the rows above the body and the footer
+// and drops the rest. It is BodyHeight when the frame fits and 0 when no
+// body row survives; an unknown height gives BodyHeight.
+func (f Frame) VisibleBodyRows() int {
+	if f.Height <= 0 {
+		return f.BodyHeight()
+	}
+	above := 1 + f.perchRows() + min(f.titleRows(), 1)
+	return min(f.BodyHeight(), max(0, f.Height-1-above))
+}
+
+func (f Frame) chromeRows() int {
+	return bandRows + f.titleRows() + f.perchRows() + f.floorRows()
 }
 
 // Render composes the frame into terminal text.
@@ -260,20 +275,6 @@ func (f Frame) headerBand(t shared.Theme) string {
 // A Notice replaces the hints for the frame it is set on: it answers the key
 // the reader just pressed, so it is text, not a list of keys.
 func (f Frame) footerBand(t shared.Theme) string {
-	var rest []span
-	if n := oneLine(f.Notice); n != "" {
-		rest = []span{{n, t.Accent}}
-	} else {
-		rest = hintSpans(oneLine(f.Hints), t)
-	}
-	var left []span
-	if f.Route != "" {
-		left = append(left, span{oneLine(f.Route), t.Accent})
-		if len(rest) > 0 {
-			left = append(left, span{"   ", t.Footer})
-		}
-	}
-	left = append(left, rest...)
 	right := hintSpans(oneLine(f.Help), t)
 	if s := oneLine(f.Status); s != "" {
 		if len(right) > 0 {
@@ -281,7 +282,71 @@ func (f Frame) footerBand(t shared.Theme) string {
 		}
 		right = append(right, span{s, t.Footer})
 	}
+	var left []span
+	if f.Route != "" {
+		left = append(left, span{oneLine(f.Route), t.Accent})
+	}
+	var rest []span
+	if n := oneLine(f.Notice); n != "" {
+		rest = []span{{n, t.Accent}}
+	} else {
+		hints := oneLine(f.Hints)
+		if f.Width > 0 {
+			avail := f.Width - spansWidth(right)
+			if len(right) > 0 {
+				avail--
+			}
+			if len(left) > 0 {
+				avail -= spansWidth(left) + 3
+			}
+			hints = fitHintPairs(hints, avail)
+		}
+		rest = hintSpans(hints, t)
+	}
+	if len(left) > 0 && len(rest) > 0 {
+		left = append(left, span{"   ", t.Footer})
+	}
+	left = append(left, rest...)
 	return band(left, right, f.Width, lipgloss.NewStyle())
+}
+
+// fitHintPairs drops whole trailing "key desc" pairs until hints fit width,
+// preserving the original separators between surviving pairs. When even the
+// first pair exceeds width it is returned as-is so band can truncate it.
+func fitHintPairs(hints string, width int) string {
+	if hints == "" || width <= 0 || ansi.StringWidth(hints) <= width {
+		return hints
+	}
+	var end int
+	rest := hints
+	pos := 0
+	for rest != "" {
+		gap := strings.Index(rest, "  ")
+		pairEnd := pos + len(rest)
+		nextPos := len(hints)
+		if gap >= 0 {
+			pairEnd = pos + gap
+			trimmed := strings.TrimLeft(rest[gap:], " ")
+			nextPos = pos + len(rest) - len(trimmed)
+		}
+		if ansi.StringWidth(hints[:pairEnd]) <= width {
+			end = pairEnd
+		} else {
+			if end == 0 {
+				return hints[:pairEnd]
+			}
+			break
+		}
+		if gap < 0 {
+			break
+		}
+		pos = nextPos
+		rest = hints[pos:]
+	}
+	if end == 0 {
+		return hints
+	}
+	return hints[:end]
 }
 
 // hintSpans splits a hint line into keys and descriptions. Hints are written

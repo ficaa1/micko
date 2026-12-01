@@ -326,16 +326,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // handleBrowseKey implements the log-viewer key matrix:
-// Space pauses, t follows, / searches, & filters to the search, w wraps,
+// Space pauses, f follows, / searches, & filters to the search, w wraps,
 // L toggles the source labels, ctrl+t asks for server timestamps, c edits
 // context, pgup/pgdown and j/k/arrows scroll. No transport is ever touched:
 // ctrl+t returns an intent the root turns into a new stream.
 func (m *Model) handleBrowseKey(key string) tea.Cmd {
-	if key == "space" {
-		key = " " // uv renders Space's keystroke as "space"
-	}
-	switch key {
-	case " ":
+	lk, nk, gk := shared.Keys.Logs, shared.Keys.Nav, shared.Keys.Global
+	switch {
+	case lk.Pause.Matches(key):
 		// Space pauses autoscroll. Pure state change: the
 		// viewport freezes; collection upstream keeps flowing into the
 		// bounded buffer (pause never grows memory unboundedly).
@@ -346,28 +344,25 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		m.bottom = m.bottomAt()
 		m.phase = PhasePaused
 		return nil
-	case "t":
-		// `t` (tail) returns to follow. `f` is the global
-		// full-screen raw key on every route, so it cannot mean follow
-		// here as well.
+	case lk.Follow.Matches(key):
 		m.paused = false
 		m.follow = true
 		m.bottom = -1 // re-pin to tail on next render
 		m.phase = PhaseStreaming
 		return nil
-	case "/":
+	case lk.Search.Matches(key):
 		// `/` focuses retained-buffer search.
 		m.searchOn = true
 		m.searchBuf = m.search.term // prefill with the active term
 		return nil
-	case "|":
+	case lk.Pipe.Matches(key):
 		// `|` hands the retained lines to another program. The command is
 		// editable every time: the reader knows what they want to look at
 		// with far better than micko does.
 		m.pipeOn = true
 		m.pipeBuf = m.pipeDefault()
 		return nil
-	case "c":
+	case lk.Container.Matches(key):
 		// `c` opens the pod/container context editor. The
 		// current values prefill: default "main" is visible, editable.
 		m.contextOn = true
@@ -375,25 +370,19 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		m.containerBuf = m.container
 		m.contextErr = ""
 		return nil
-	case "pgup":
+	case nk.PageUp.Matches(key):
 		m.scrollBy(-m.pageRows())
 		return nil
-	case "pgdown":
+	case nk.PageDown.Matches(key):
 		m.scrollBy(m.pageRows())
 		return nil
-	case "ctrl+u":
-		m.scrollBy(-m.pageRows())
-		return nil
-	case "ctrl+d":
-		m.scrollBy(m.pageRows())
-		return nil
-	case "up", "k":
+	case nk.Up.Matches(key):
 		m.scrollBy(-1)
 		return nil
-	case "down", "j":
+	case nk.Down.Matches(key):
 		m.scrollBy(1)
 		return nil
-	case "G", "end":
+	case nk.Bottom.Matches(key):
 		// Jump to the newest line and start following again: reaching the
 		// bottom of a live log is a request to keep watching it.
 		m.paused = false
@@ -401,38 +390,38 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		m.bottom = -1
 		m.phase = PhaseStreaming
 		return nil
-	case "home":
+	case nk.Top.Matches(key):
 		m.jumpToTop()
 		return nil
-	case "n":
+	case lk.NextMatch.Matches(key):
 		// vim's n/N step through the search hits.
 		m.jumpToHit(1)
 		return nil
-	case "N":
+	case lk.PrevMatch.Matches(key):
 		m.jumpToHit(-1)
 		return nil
-	case "w":
+	case lk.Wrap.Matches(key):
 		// Wrapping changes how many screen lines each row takes but not
 		// which row is at the bottom, so the reader stays on their line.
 		m.wrap = !m.wrap
 		m.left = 0
 		return nil
-	case "h", "left":
+	case nk.PanLeft.Matches(key):
 		m.pan(-m.panStep())
 		return nil
-	case "l", "right":
+	case nk.PanRight.Matches(key):
 		m.pan(m.panStep())
 		return nil
-	case "0":
+	case nk.PanStart.Matches(key):
 		m.left = 0
 		return nil
-	case "$":
+	case nk.PanEnd.Matches(key):
 		m.pan(m.maxLeft())
 		return nil
-	case "L":
+	case lk.Labels.Matches(key):
 		m.labels = !m.labels
 		return nil
-	case "&":
+	case lk.Filter.Matches(key):
 		// less's &: show only the lines matching the / search. It needs a
 		// search to filter by; without one it says so rather than showing
 		// nothing.
@@ -446,14 +435,14 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		}
 		m.setFilter(true)
 		return nil
-	case "esc":
+	case gk.Back.Matches(key):
 		// The root routes esc here only while the filter is on (see
 		// EscapeClears); otherwise esc leaves the pane.
 		if m.filterOn {
 			m.setFilter(false)
 		}
 		return nil
-	case "ctrl+t":
+	case lk.Timestamps.Matches(key):
 		// Server timestamps are a property of the request, so switching
 		// them reopens the stream. The lines already retained stay, and a
 		// marker shows where the new stream starts: it replays the log

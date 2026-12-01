@@ -36,17 +36,23 @@ func renderResource(m *Model) string {
 	case StateUnavailable:
 		b.WriteString("unavailable: " + shared.Sanitize(m.reason) + "\n")
 	case StateMenu:
-		label := "submit"
-		if m.resource.Kind == core.KindCronWorkflow {
-			label = "run now"
-		}
-		b.WriteString("[g] " + label)
-		for _, a := range m.Available() {
-			if a.Action != core.ActionSubmit {
-				b.WriteString("  [" + menuKey(a.Action) + "] " + string(a.Action))
+		avail := m.Available()
+		cur := m.clampedMenuCursor(len(avail))
+		items := make([]string, len(avail))
+		for i, a := range avail {
+			mark := "  "
+			if i == cur {
+				mark = "> "
 			}
+			label := string(a.Action)
+			if a.Action == core.ActionSubmit && m.resource.Kind == core.KindCronWorkflow {
+				label = "run now"
+			}
+			items[i] = keys(m.theme, mark+"["+menuKey(a.Action)+"] "+label)
 		}
-		b.WriteString("  [esc] cancel\n")
+		ctx := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+		b.Reset()
+		b.WriteString(m.fitMenu(ctx, "choose action (all require confirmation):", items, cur, []string{keys(m.theme, "  [esc] cancel")}))
 	case StateConfirm, StateEditParam:
 		if m.action == core.ActionSubmit {
 			b.WriteString("Create one new workflow in " + shared.Sanitize(m.destination) + ".\n")

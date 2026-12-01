@@ -465,9 +465,19 @@ func (m *Model) countView() string {
 	return s
 }
 
-// footerView carries the key hints (q/n/p/? are root-owned). They are in
-// the order a reader reaches for them, because a narrow pane clips the
-// footer from the right; `?` lists the rest.
+// footerView carries the compact footer keys for logs; the rest live in `?`.
 func (m *Model) footerView() string {
-	return "t follow  space pause  / search  n next  & only matches  w wrap  L labels  c container  | pipe  esc back"
+	lk, gk := shared.Keys.Logs, shared.Keys.Global
+	back := gk.Back
+	if m.filterOn {
+		back = back.WithDesc("clear filter")
+	}
+	return shared.FooterHints(
+		lk.Follow,
+		lk.Pause,
+		lk.Search,
+		lk.Filter,
+		lk.Container,
+		back,
+	)
 }

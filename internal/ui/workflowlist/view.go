@@ -43,57 +43,58 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.gPending = true
 		return nil
 	}
-	switch key {
-	case "j", "down":
+	nk, lk, gk := shared.Keys.Nav, shared.Keys.List, shared.Keys.Global
+	switch {
+	case nk.Down.Matches(key):
 		m.move(1)
 		return nil
-	case "k", "up":
+	case nk.Up.Matches(key):
 		m.move(-1)
 		return nil
-	case "pgdown", "ctrl+d":
+	case nk.PageDown.Matches(key):
 		m.move(m.pageStep())
 		return nil
-	case "pgup", "ctrl+u":
+	case nk.PageUp.Matches(key):
 		m.move(-m.pageStep())
 		return nil
-	case "home":
+	case nk.Top.Matches(key):
 		m.moveTo(0)
 		return nil
-	case "G", "end":
+	case nk.Bottom.Matches(key):
 		m.moveTo(len(m.rows) - 1)
 		return nil
-	case "enter":
+	case lk.Open.Matches(key):
 		if intent := m.OpenIntent(); intent != nil {
 			return func() tea.Msg { return intent }
 		}
 		return nil
-	case "l":
+	case lk.Logs.Matches(key):
 		if intent := m.LogsIntent(); intent != nil {
 			return func() tea.Msg { return intent }
 		}
 		return nil
-	case "T":
+	case lk.Timeline.Matches(key):
 		// Open the workflow straight on its timeline: the question "where
 		// did the time go" is often the reason to open it at all.
 		if intent := m.OpenSectionIntent(shared.SectionTimeline); intent != nil {
 			return func() tea.Msg { return intent }
 		}
 		return nil
-	case "X":
+	case lk.Explain.Matches(key):
 		// Open the workflow straight on its explanation: for a failed run,
 		// "why" is the first question.
 		if intent := m.OpenSectionIntent(shared.SectionExplain); intent != nil {
 			return func() tea.Msg { return intent }
 		}
 		return nil
-	case "E":
+	case lk.Events.Matches(key):
 		// Open the workflow straight on its Kubernetes events: a pod that
 		// cannot be scheduled or pulled says why only there.
 		if intent := m.OpenSectionIntent(shared.SectionEvents); intent != nil {
 			return func() tea.Msg { return intent }
 		}
 		return nil
-	case "/":
+	case lk.Filter.Matches(key):
 		m.SearchOn = true
 		m.queryBefore = m.query
 		m.searchBuf = m.query
@@ -101,19 +102,19 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.histPos = len(m.history)
 		m.pickOpen = false
 		return nil
-	case "s":
+	case lk.Sort.Matches(key):
 		m.CycleSort()
 		return nil
-	case "p":
+	case lk.Phase.Matches(key):
 		m.CyclePhase()
 		return nil
-	case "space":
+	case lk.Mark.Matches(key):
 		m.ToggleMark()
 		return nil
-	case "w":
+	case lk.Wide.Matches(key):
 		m.ToggleWide()
 		return nil
-	case "esc":
+	case lk.Clear.Matches(key):
 		// Esc clears the marks first and the filter on the next press. The
 		// marks go first because they are the state that can act: a bulk
 		// action reaches every marked workflow, hidden ones included, and a
@@ -132,7 +133,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.SetQuery("")
 		}
 		return nil
-	case "r":
+	case gk.Refresh.Matches(key):
 		if intent := m.RefreshIntent(); intent != nil {
 			return func() tea.Msg { return intent }
 		}

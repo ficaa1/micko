@@ -11,4 +11,4 @@ micko   server: fixture   ns: ns                                                
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-list   enter open  l logs  T timeline  X explain  E events  / search  s sort  p ph… ? help   6 shown
+list   enter open  / filter  esc clear filter  a actions  r refresh  n ns           ? help   6 shown

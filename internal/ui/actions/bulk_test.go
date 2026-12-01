@@ -23,11 +23,15 @@ func press(m *Model, keys ...string) tea.Cmd {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "up":
+			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		default:
 			r := []rune(k)[0]
 			msg = tea.KeyPressMsg{Code: r, Text: k}
-			if k == "D" {
-				msg = tea.KeyPressMsg{Code: 'd', ShiftedCode: 'D', Mod: tea.ModShift, Text: "D"}
+			if len([]rune(k)) == 1 && r >= 'A' && r <= 'Z' {
+				msg = tea.KeyPressMsg{Code: r + ('a' - 'A'), ShiftedCode: r, Mod: tea.ModShift, Text: k}
 			}
 		}
 		_, cmd = m.Update(msg)
@@ -58,9 +62,9 @@ func TestMenuAvailability(t *testing.T) {
 		want, absent []string
 		ignored      string
 	}{
-		{"mixed", mixed(), []string{"[u] resume     applies to 1 of 3", "[z] suspend    applies to 1 of 3", "[r] retry      applies to 1 of 3", "[b] resubmit   applies to 1 of 3", "[s] stop       applies to 2 of 3", "[t] terminate  applies to 2 of 3", "[d] delete     applies to 3 of 3"}, nil, ""},
-		{"finished bulk", []core.Summary{summary("a", "Succeeded", false), summary("b", "Succeeded", false)}, []string{"[b] resubmit", "[d] delete", "not applicable to any marked workflow: resume, suspend, retry, stop, terminate"}, []string{"[s] stop"}, "s"},
-		{"finished single", []core.Summary{summary("wf", "Succeeded", false)}, []string{"[b] resubmit", "[d] delete"}, []string{"[u] resume", "[z] suspend"}, "u"},
+		{"mixed", mixed(), []string{"> [r] resume     applies to 1 of 3", "[z] suspend    applies to 1 of 3", "[R] retry      applies to 1 of 3", "[b] resubmit   applies to 1 of 3", "[s] stop       applies to 2 of 3", "[t] terminate  applies to 2 of 3", "[d] delete     applies to 3 of 3"}, nil, ""},
+		{"finished bulk", []core.Summary{summary("a", "Succeeded", false), summary("b", "Succeeded", false)}, []string{"> [b] resubmit", "[d] delete", "not applicable to any marked workflow: resume, suspend, retry, stop, terminate"}, []string{"[s] stop"}, "s"},
+		{"finished single", []core.Summary{summary("wf", "Succeeded", false)}, []string{"> [b] resubmit", "[d] delete"}, []string{"[r] resume", "[z] suspend"}, "r"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := bulkModel(c.targets)
@@ -94,7 +98,7 @@ func TestBulkConfirmationListsTheTargets(t *testing.T) {
 	targets = append(targets, summary("fine", "Succeeded", false))
 	m := bulkModel(targets)
 	m.OpenMenu()
-	press(m, "r")
+	press(m, "R")
 	view := m.View().Content
 	for _, want := range []string{
 		"on each of 11 workflows",
@@ -256,5 +260,30 @@ func TestBulkOutcomeListsEachTargetAndTheTotal(t *testing.T) {
 	}
 	if got := m.OutcomeLine(); got != "stop: 1 confirmed, 1 accepted, 1 refused, 1 unknown (4 workflows)" {
 		t.Fatalf("outcome line = %q", got)
+	}
+}
+
+// Actions menu rows can be chosen with arrows or j/k and enter, and quick-keys
+// distinguish lowercase r (resume) from uppercase R (retry).
+func TestMenuNavigationAndCaseSensitiveQuickKeys(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		keys []string
+		want core.Action
+	}{
+		{"enter picks first row", []string{"enter"}, core.ActionResume},
+		{"arrows pick third row", []string{"down", "down", "down", "up", "enter"}, core.ActionRetry},
+		{"j/k pick second row", []string{"j", "j", "k", "enter"}, core.ActionSuspend},
+		{"r picks resume", []string{"r"}, core.ActionResume},
+		{"R picks retry", []string{"R"}, core.ActionRetry},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := bulkModel(mixed())
+			m.OpenMenu()
+			press(m, c.keys...)
+			if m.State() != StateConfirm || m.Action() != c.want {
+				t.Fatalf("state=%v action=%q, want confirm %q", m.State(), m.Action(), c.want)
+			}
+		})
 	}
 }

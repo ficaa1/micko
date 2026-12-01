@@ -402,20 +402,21 @@ func (m *Model[T]) handleKey(key string) tea.Cmd {
 		m.gPending = true
 		return nil
 	}
-	switch key {
-	case "j", "down":
+	nk, kk, gk := shared.Keys.Nav, shared.Keys.Kind, shared.Keys.Global
+	switch {
+	case nk.Down.Matches(key):
 		m.move(1)
-	case "k", "up":
+	case nk.Up.Matches(key):
 		m.move(-1)
-	case "pgdown", "ctrl+d":
+	case nk.PageDown.Matches(key):
 		m.move(m.pageStep())
-	case "pgup", "ctrl+u":
+	case nk.PageUp.Matches(key):
 		m.move(-m.pageStep())
-	case "home":
+	case nk.Top.Matches(key):
 		m.moveTo(0)
-	case "G", "end":
+	case nk.Bottom.Matches(key):
 		m.moveTo(len(m.rows) - 1)
-	case "enter":
+	case kk.Open.Matches(key):
 		sel, ok := m.Selected()
 		switch {
 		case !ok:
@@ -426,28 +427,28 @@ func (m *Model[T]) handleKey(key string) tea.Cmd {
 			intent := m.spec.Open(sel)
 			return func() tea.Msg { return intent }
 		}
-	case "/":
+	case kk.Filter.Matches(key):
 		m.searchOn = true
 		m.queryBefore = m.query
 		m.searchBuf = m.query
-	case "s":
+	case kk.Sort.Matches(key):
 		if len(m.spec.Sorts) > 1 {
 			m.sortIdx = (m.sortIdx + 1) % len(m.spec.Sorts)
 			m.selKey = ""
 			m.scrollTop = 0
 			m.applyView()
 		}
-	case "i":
+	case kk.Info.Matches(key):
 		m.info = !m.info
-	case "v":
+	case kk.Reveal.Matches(key):
 		if m.flipKey == m.selKey {
 			m.flipKey = ""
 		} else {
 			m.flipKey = m.selKey
 		}
-	case "r":
+	case gk.Refresh.Matches(key):
 		return func() tea.Msg { return RefreshMsg{} }
-	case "esc":
+	case kk.Clear.Matches(key):
 		// The panel closes first, then the filter clears. With neither
 		// there is nothing to back out of on a list, so esc stays inert.
 		switch {
@@ -517,26 +518,28 @@ func (m *Model[T]) RawLines() []string {
 // PaneTitle is the border title.
 func (m *Model[T]) PaneTitle() string { return m.spec.Title }
 
-// Hints are the list's keys for the footer.
+// Hints are the compact footer keys for the list; the rest live in `?`.
 func (m *Model[T]) Hints() string {
-	h := "i info  / search  s sort"
+	kk, gk := shared.Keys.Kind, shared.Keys.Global
+	open := kk.Open.WithDisabled(true)
 	switch {
 	case m.spec.Drill != nil:
-		h = "enter workflows  " + h
+		open = kk.Open.WithDesc("workflows")
 	case m.spec.Open != nil:
-		h = "enter open  " + h
+		open = kk.Open.WithDesc("open")
 	}
-	if m.info {
-		if m.revealed() {
-			h += "  v redact"
-		} else {
-			h += "  v reveal"
-		}
+	reveal := kk.Reveal.WithFooter(m.info)
+	if m.revealed() {
+		reveal = reveal.WithDesc("redact")
 	}
-	if m.spec.Namespaced {
-		h += "  n namespace  0 all ns"
-	}
-	return h + "  r refresh  f manifest"
+	return shared.FooterHints(
+		open,
+		kk.Info,
+		kk.Filter,
+		reveal,
+		gk.Namespace.WithDisabled(!m.spec.Namespaced),
+		gk.Refresh,
+	)
 }
 
 // WindowStatus is the visible row range, for the footer.

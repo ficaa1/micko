@@ -8,5 +8,5 @@ load             {"level":"warn","msg":"slow insert","rows":184022}
 extra-3          errors: 0
 ── server timestamps on: stream reopened from the start ──
 transform(0)     2026-09-07T10:00:00.137000000Z 2026-09-07T10:00:00Z reading raw-extract (184022 rows)
-t follow  space pause  / search  n next  & only matches  w wrap  L labels  c container  | pipe  esc back
+f follow  space pause  / search  & only matches  c container  esc back
 FOLLOWING · follow

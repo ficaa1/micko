@@ -486,13 +486,13 @@ func TestTimelineStatusAndHints(t *testing.T) {
 		t.Errorf("finished status %q", s)
 	}
 	h := m.Hints()
-	for _, want := range []string{"tab section", "1-9 jump", "space fold", "i info", "l logs", "esc back"} {
+	for _, want := range []string{"tab section", "space fold", "i info", "l logs", "a actions", "esc back"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("hints %q lack %q", h, want)
 		}
 	}
 	press(m, "i")
-	if !strings.Contains(m.Hints(), "v reveal") {
+	if !strings.Contains(m.Hints(), "v redact") {
 		t.Errorf("hints with the panel open %q", m.Hints())
 	}
 }

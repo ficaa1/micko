@@ -27,7 +27,7 @@ func TestThemedActionPaneKeepsItsWords(t *testing.T) {
 		step func(*Model)
 		keys []string
 	}{
-		{"menu", func(m *Model) { m.OpenMenu() }, []string{"[u]", "[esc]"}},
+		{"menu", func(m *Model) { m.OpenMenu() }, []string{"[r]", "[esc]"}},
 		{"confirmation", func(m *Model) { m.Open(core.ActionRetry) }, []string{"[y]", "[n/esc/enter]"}},
 		{"terminate", func(m *Model) { m.Open(core.ActionTerminate) }, []string{"[enter]", "[esc]"}},
 		{"unavailable", func(m *Model) { m.OpenUnavailable("connection lost") }, nil},

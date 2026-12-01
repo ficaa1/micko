@@ -62,7 +62,7 @@ func TestQuitKeys(t *testing.T) {
 
 // A focused text input takes every printable key.
 func TestTextEntryOwnsPrintableKeys(t *testing.T) {
-	const typed = "q?r0fyPa:"
+	const typed = "q?r0FyPa:"
 	cases := []struct {
 		name  string
 		setup func(t *testing.T) *Root
@@ -148,6 +148,14 @@ func TestHelpOverlay(t *testing.T) {
 			keys(m, "j")
 			if m.listView.SelectedRef() != sel {
 				t.Fatal("j moved the selection behind the overlay")
+			}
+			// A help taller than the pane scrolls to its last section.
+			if !strings.Contains(screen(m), "j/k scroll") {
+				t.Fatalf("a clipped help does not say it scrolls:\n%s", screen(m))
+			}
+			keys(m, "G")
+			if !strings.Contains(screen(m), "w wrap long lines") {
+				t.Fatalf("G did not reach the end of help:\n%s", screen(m))
 			}
 			keys(m, c.close)
 			if m.quitting || m.help.IsOpen() || strings.Contains(screen(m), "KEYS") {

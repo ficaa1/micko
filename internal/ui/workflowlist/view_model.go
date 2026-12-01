@@ -43,9 +43,28 @@ func (m *Model) WindowStatus() string {
 	return strconv.Itoa(m.winStart+1) + "-" + strconv.Itoa(m.winEnd) + "/" + strconv.Itoa(len(m.rows))
 }
 
-// Hints are the list key contract, mirrored by the `?` overlay.
+// Hints are the compact footer keys for the list; the rest live in `?`.
 func (m *Model) Hints() string {
-	return "enter open  l logs  T timeline  X explain  E events  / search  s sort  p phase  space mark  W watch  a actions  n namespace  0 all ns  r refresh  w wide"
+	lk, gk := shared.Keys.List, shared.Keys.Global
+	if len(m.marks) > 0 {
+		return shared.FooterHints(
+			gk.Actions,
+			lk.Clear.WithDesc("clear marks").WithFooter(true),
+			lk.Open,
+			lk.Filter,
+			gk.Refresh,
+			gk.Namespace,
+		)
+	}
+	return shared.FooterHints(
+		lk.Open,
+		lk.Filter,
+		lk.Clear.WithDesc("clear filter").WithFooter(m.query != ""),
+		gk.Actions,
+		gk.Refresh,
+		gk.Namespace,
+		lk.Mark,
+	)
 }
 
 // frameLines assembles the toolbar, column heads and visible rows.

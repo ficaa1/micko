@@ -32,9 +32,9 @@ func TestRawViewDropsEveryBorderAndBand(t *testing.T) {
 		t.Fatal("the normal view is expected to be bordered")
 	}
 
-	keys(m, "f")
+	keys(m, "F")
 	if !m.rawMode {
-		t.Fatal("f did not enter the raw view")
+		t.Fatal("F did not enter the raw view")
 	}
 	raw := screen(m)
 	if strings.Contains(raw, "│") || strings.Contains(raw, "┌") {
@@ -43,7 +43,7 @@ func TestRawViewDropsEveryBorderAndBand(t *testing.T) {
 	if !strings.Contains(raw, wf.Summary.Ref.Name) {
 		t.Fatalf("the raw view lost the content:\n%s", raw)
 	}
-	if !strings.Contains(raw, "f or esc leaves") {
+	if !strings.Contains(raw, "F or esc leaves") {
 		t.Fatal("the raw view must say how to leave it")
 	}
 
@@ -57,7 +57,7 @@ func TestRawViewDropsEveryBorderAndBand(t *testing.T) {
 func TestRawViewPansAcrossLinesWiderThanTheScreen(t *testing.T) {
 	m, _ := rawRoot(t)
 	m.width = 16
-	keys(m, "f")
+	keys(m, "F")
 	firstRow := func() string { return strings.SplitN(screen(m), "\n", 2)[0] }
 
 	if !strings.HasPrefix(firstRow(), "deploy-multi-lay") {
@@ -94,7 +94,7 @@ func TestRawViewPansAcrossLinesWiderThanTheScreen(t *testing.T) {
 func TestRawViewWrapsLinesWiderThanTheScreen(t *testing.T) {
 	m, _ := rawRoot(t)
 	m.width = 16
-	keys(m, "f", "w", "l")
+	keys(m, "F", "w", "l")
 	rows := strings.Split(screen(m), "\n")
 	want := []string{"deploy-multi-lay", "er-abc  Running ", "synthetic-uid-de", "ploy-multi-layer", "-abc"}
 	for i, w := range want {
@@ -117,7 +117,7 @@ func TestRawViewWrapsLinesWiderThanTheScreen(t *testing.T) {
 		for _, h := range []int{3, 4, 6} {
 			m, _ := rawRoot(t)
 			m.Update(tea.WindowSizeMsg{Width: w, Height: h})
-			keys(m, "f", "w", "G")
+			keys(m, "F", "w", "G")
 			body := strings.TrimRight(strings.Join(strings.Split(screen(m), "\n")[:h-1], "\n"), "\n")
 			if !strings.HasSuffix(body, "-abc") {
 				t.Fatalf("%dx%d: G did not reach the last wrapped row\n%s", w, h, screen(m))
@@ -130,7 +130,7 @@ func TestRawViewWrapsLinesWiderThanTheScreen(t *testing.T) {
 	}
 }
 
-// f and ctrl+f enter the raw view from the logs too.
+// F and ctrl+f enter the raw view from the logs too; f stays in logs to follow.
 func TestFEntersTheRawViewFromLogs(t *testing.T) {
 	m, wf := rawRoot(t)
 	m.Update(OpenLogsMsg{Ref: wf.Summary.Ref, Container: "main"})
@@ -138,10 +138,17 @@ func TestFEntersTheRawViewFromLogs(t *testing.T) {
 		t.Fatalf("route = %v, want logs", m.route)
 	}
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
-	if !m.rawMode {
-		t.Fatal("f must enter the raw view from the logs route")
+	if m.rawMode {
+		t.Fatal("lowercase f must follow logs, not enter raw view")
 	}
-	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', ShiftedCode: 'F', Mod: tea.ModShift, Text: "F"})
+	if !m.rawMode {
+		t.Fatal("F must enter the raw view from the logs route")
+	}
+	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', ShiftedCode: 'F', Mod: tea.ModShift, Text: "F"})
+	if m.rawMode {
+		t.Fatal("F must leave the raw view")
+	}
 
 	_, _ = m.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	if !m.rawMode {
@@ -213,14 +220,17 @@ func TestAFailedBrowserOpenStillCopiesTheLink(t *testing.T) {
 	}
 }
 
-// The raw view only scrolls and leaves; no key there starts an action.
+// The raw view only scrolls and leaves; no key there starts an action or opens help.
 func TestTheRawViewOnlyScrollsAndLeaves(t *testing.T) {
 	m, _ := rawRoot(t)
-	keys(m, "f")
-	for _, k := range []string{"a", "s", "u", "r", "enter"} {
+	keys(m, "F")
+	for _, k := range []string{"a", "s", "u", "r", "enter", "?"} {
 		keys(m, k)
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
 			t.Fatalf("key %q opened the action pane from the raw view", k)
+		}
+		if m.help.IsOpen() {
+			t.Fatalf("key %q opened help behind the raw view", k)
 		}
 		if !m.rawMode {
 			t.Fatalf("key %q left the raw view", k)

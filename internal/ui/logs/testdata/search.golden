@@ -8,5 +8,5 @@ pod-1            line-2
 pod-1            line-3
 pod-1            line-4
 pod-1            line-5
-t follow  space pause  / search  n next  & only matches  w wrap  L labels  c container  | pipe  esc back
+f follow  space pause  / search  & only matches  c container  esc back
 PAUSED · paused

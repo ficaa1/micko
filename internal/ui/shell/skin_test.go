@@ -184,6 +184,7 @@ func TestFooterTruncation(t *testing.T) {
 	}{
 		{"description cut", 9, "", "a abcdefgh", "", "a abcdef…", th.HintDesc.Render(" abcdef…")},
 		{"key cut", 2, "", "abcdef", "", "a…", th.HintKey.Render("a…")},
+		{"whole pair dropped", 20, "", "enter open  / filter  a actions", "", "enter open  / filter", th.HintDesc.Render(" filter")},
 		{"help takes available width", 6, "list", "a open", "? help", "? help", th.HintDesc.Render(" help")},
 		{"unknown width", 0, "", "a abcdefgh", "", "a abcdefgh", th.HintDesc.Render(" abcdefgh")},
 	} {

@@ -524,9 +524,10 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		key := msg.String()
+		gk := shared.Keys.Global
 		// Ctrl-C quits globally, including while a child modal owns input.
-		if key == "ctrl+c" {
-			return m.handleKey(msg)
+		if gk.QuitForce.Matches(key) {
+			return m, m.quit()
 		}
 		// A non-idle action modal owns all remaining input.
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
@@ -551,26 +552,40 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// there is no session to return to, so esc quits, except in the wizard,
 		// where it steps back.
 		if m.profileDialogOpen() {
-			if key == "esc" && !m.connected() && !m.profView.Connecting() && !m.profView.InSetup() {
+			if gk.Back.Matches(key) && !m.connected() && !m.profView.Connecting() && !m.profView.InSetup() {
 				return m, m.quit()
 			}
 			return m, m.profView.Update(msg)
 		}
 		// The help overlay owns every remaining key; q closes it.
 		if m.help.IsOpen() {
-			switch key {
-			case "?", "esc", "q":
+			nav := shared.Keys.Nav
+			switch {
+			case gk.Help.Matches(key) || gk.Back.Matches(key) || gk.Quit.Matches(key):
 				m.help.Close()
+			case nav.Down.Matches(key):
+				m.help.Scroll(1)
+			case nav.Up.Matches(key):
+				m.help.Scroll(-1)
+			case nav.PageDown.Matches(key):
+				m.help.Scroll(m.height / 2)
+			case nav.PageUp.Matches(key):
+				m.help.Scroll(-m.height / 2)
+			case nav.Top.Matches(key):
+				m.help.Scroll(-1 << 20)
+			case nav.Bottom.Matches(key):
+				m.help.Scroll(1 << 20)
 			}
 			return m, nil
 		}
-		// ? opens help except inside text entry.
-		if key == "?" && !m.textEntryActive() {
+		// ? opens help except inside text entry and the raw view, which draws
+		// nothing but its content.
+		if gk.Help.Matches(key) && !m.textEntryActive() && !m.rawMode {
 			m.help.Toggle()
 			return m, nil
 		}
 		// q quits except inside text entry.
-		if key == "q" && !m.textEntryActive() {
+		if gk.Quit.Matches(key) && !m.textEntryActive() {
 			return m, m.quit()
 		}
 		// Clear the last command's report before running the next.
@@ -579,49 +594,46 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.handleRawKey(key)
 		}
 		if !m.textEntryActive() {
-			switch key {
-			case ":":
+			switch {
+			case gk.Palette.Matches(key):
 				// The palette opens on every route except the raw view.
 				return m, m.openPalette()
-			case "f", "ctrl+f":
-				// f or ctrl+f opens the raw view, whose mouse selection skips the border.
-				// In the logs pane t (tail) follows instead of f.
+			case gk.Raw.Matches(key):
+				// F or ctrl+f opens the raw view, whose mouse selection skips the border.
 				m.enterRaw()
 				return m, nil
-			case "y":
+			case gk.Copy.Matches(key):
 				m.flash = m.copyLabel()
 				return m, tea.SetClipboard(m.copyText())
-			case "o":
+			case gk.OpenUI.Matches(key):
 				return m, m.openInBrowser()
+			case gk.Profile.Matches(key):
+				return m, m.openProfilePicker()
 			}
 		}
 		// A cluster-scoped kind has no namespace, so the namespace keys say so.
-		if m.clusterScopedRoute() && (key == "n" || key == "0") && !m.textEntryActive() {
+		if m.clusterScopedRoute() && (gk.Namespace.Matches(key) || gk.AllNS.Matches(key)) && !m.textEntryActive() {
 			m.flash = "cluster workflow templates belong to no namespace: n and 0 do not apply here"
 			return m, nil
 		}
-		// n switches namespace on the list routes; in the logs pane it is the next
+		// n switches namespace on the list routes; in detail and logs it is the next
 		// match.
-		if isListRoute(m.route) && key == "n" && !m.textEntryActive() {
+		if isListRoute(m.route) && gk.Namespace.Matches(key) && !m.textEntryActive() {
 			return m, m.openNamespacePicker()
 		}
 		// 0 toggles all namespaces on the list routes; detail and logs show one
 		// workflow.
-		if isListRoute(m.route) && key == "0" && !m.textEntryActive() {
+		if isListRoute(m.route) && gk.AllNS.Matches(key) && !m.textEntryActive() {
 			return m, m.toggleAllNamespaces()
 		}
-		// P switches profile on every route; p is the phase filter.
-		if key == "P" && !m.textEntryActive() {
-			return m, m.openProfilePicker()
-		}
-		if m.route == RouteDetail && key == "r" && !m.textEntryActive() {
+		if m.route == RouteDetail && gk.Refresh.Matches(key) && !m.textEntryActive() {
 			// On the Events and Explain sections r also restarts the streams.
 			if m.detailView.Section() == shared.SectionEvents || m.detailView.Section() == shared.SectionExplain {
 				return m, tea.Batch(m.startDetailFetch(), m.restartEvents())
 			}
 			return m, m.startDetailFetch()
 		}
-		if m.route == RouteDetail && key == "a" && !m.textEntryActive() {
+		if m.route == RouteDetail && gk.Actions.Matches(key) && !m.textEntryActive() {
 			if m.detailState.archived {
 				// Actions address the live object, which may be gone or be another run of
 				// the same name.
@@ -633,21 +645,21 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.openDetailActions()
 			return m, nil
 		}
-		if m.route.hasResourceActions() && key == "a" && !m.textEntryActive() {
+		if m.route.hasResourceActions() && gk.Actions.Matches(key) && !m.textEntryActive() {
 			return m, m.openResourceActions()
 		}
-		if m.route == RouteList && key == "a" && !m.textEntryActive() {
+		if m.route == RouteList && gk.Actions.Matches(key) && !m.textEntryActive() {
 			m.openListActions()
 			return m, nil
 		}
-		if m.route == RouteList && key == "W" && !m.textEntryActive() {
+		if m.route == RouteList && shared.Keys.List.Watch.Matches(key) && !m.textEntryActive() {
 			return m, m.toggleWatch()
 		}
-		if key == "esc" && m.escLeavesRoute() {
+		if gk.Back.Matches(key) && m.escLeavesRoute() {
 			return m, m.back()
 		}
-		// In a drill-down, esc returns to the kind's list once the filter is clear.
-		if key == "esc" && m.route == RouteList && m.drill != nil && !m.listView.SearchOn && m.listView.Query() == "" {
+		// In a drill-down, esc returns to the kind's list once the marks and filter are clear.
+		if gk.Back.Matches(key) && m.route == RouteList && m.drill != nil && !m.listView.SearchOn && m.listView.Query() == "" && m.listView.MarkCount() == 0 {
 			return m, m.leaveDrill()
 		}
 		// The list child takes the remaining keys and emits intents, which the root
@@ -909,6 +921,11 @@ func (m *Root) View() tea.View {
 			f.Title = "Bulk action"
 		}
 		f.Route = "action"
+		rows := f.VisibleBodyRows()
+		if f.Height > 0 && rows == 0 {
+			rows = -1
+		}
+		m.actionView.SetRows(rows)
 		f.Hints = m.actionView.Hints()
 		f.Help = ""
 		f.Body = splitLines(m.actionView.View().Content)
@@ -939,8 +956,11 @@ func (m *Root) View() tea.View {
 	if m.help.IsOpen() {
 		f.Title = "Help"
 		f.Route = "help"
-		f.Help = "esc close"
 		f.Body = splitLines(m.help.View(f.BodyWidth(), f.BodyHeight()))
+		f.Help = "esc close"
+		if m.help.Scrolls() {
+			f.Help = "j/k scroll  esc close"
+		}
 		return m.finishView(f)
 	}
 
@@ -987,7 +1007,7 @@ func (m *Root) View() tea.View {
 		f.Route = m.route.String()
 		f.Hints = def.pane.Hints()
 		if m.route.hasResourceActions() {
-			f.Hints = "a actions  " + f.Hints
+			f.Hints = shared.FooterHints(shared.Keys.Global.Actions) + "  " + f.Hints
 		}
 		f.Body = def.pane.BodyLines(m.deps.clock.Now())
 		f.Status = def.pane.WindowStatus()
@@ -1201,19 +1221,6 @@ func (m *Root) logSummary() string {
 		return "stream error: " + st.lastErr.Error()
 	default:
 		return "stream ended (" + plural(st.received, "record") + ")"
-	}
-}
-
-func (m *Root) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if key == "ctrl+c" {
-		return m, m.quit()
-	}
-	switch key {
-	case "esc":
-		return m, m.back()
-	default:
-		return m, nil
 	}
 }
 

@@ -173,7 +173,7 @@ picked card's rule is drawn heavy (`┃`).
 ### Logs
 
 A workflow's logs mix every pod, so each line starts with the step that wrote
-it, coloured per step; `L` hides the labels. `t` follows the tail, `space`
+it, coloured per step; `L` hides the labels. `f` follows the tail, `space`
 pauses scrolling (collection carries on), `c` picks the container and `w`
 wraps long lines. Lines whose level is `ERROR`, `WARN` or similar, in text or
 in a JSON `level` or `severity` field, get that word coloured.
@@ -214,10 +214,11 @@ controller's conditions and the arguments each run gets.
 `:tmpl` and `:cwftmpl` list WorkflowTemplates and ClusterWorkflowTemplates:
 entrypoint, template and parameter counts, age and description; `i` lists
 every argument and template. On all three, `enter` lists the workflows that
-row started, `v` hides or reveals values and `f` shows the manifest.
-Press `a` (or `:actions`) on the list or its info panel for actions: `g`
-submits a template or runs a cron workflow now; cron also offers `z` suspend
-and `u` resume. A cluster template submits into the session namespace shown
+row started, `v` hides or reveals values and `F` shows the manifest.
+Press `a` (or `:actions`) on the list or its info panel for actions: choose
+with `↑`/`↓` or `j`/`k` and `enter`, or use the quick-keys: `s` submits a
+template or runs a cron workflow now; cron also offers `z` suspend and `r`
+resume. A cluster template submits into the session namespace shown
 in confirmation (change it with `:ns NAME`); other resources submit into
 their own namespace, including from an all-namespaces list.
 
@@ -244,9 +245,9 @@ session and the header says `READ ONLY`. Press `a` on the list or in a run:
 
 | Key | Verb | Applies to |
 | --- | --- | --- |
-| `u` | resume | a suspended workflow |
+| `r` | resume | a suspended workflow |
 | `z` | suspend | a running workflow that is not suspended |
-| `r` | retry | a failed or errored workflow |
+| `R` | retry | a failed or errored workflow |
 | `b` | resubmit | a finished workflow |
 | `s` | stop | a running workflow; graceful, runs exit handlers |
 | `t` | terminate | a running workflow; no exit handlers |
@@ -294,8 +295,8 @@ may read, with a NAMESPACE column, and `/` then matches `namespace/name`.
 `--profile`. Its last row, `+ new profile`, opens setup.
 
 `o` opens the workflow in the Argo UI when the profile sets `webURL`. `y`
-copies through OSC52, so it depends on your terminal. `f` shows the current
-view full screen without borders.
+copies through OSC52, so it depends on your terminal. `F` (or `ctrl+f`) shows
+the current view full screen without borders.
 
 ### Notifications
 

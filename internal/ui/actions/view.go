@@ -294,26 +294,85 @@ func keys(t shared.Theme, row string) string {
 func renderMenu(b *strings.Builder, m *Model) {
 	t := m.theme
 	avail := m.Available()
+	cur := m.clampedMenuCursor(len(avail))
+	items := make([]string, len(avail))
+	for i, a := range avail {
+		mark := "  "
+		if i == cur {
+			mark = "> "
+		}
+		if m.bulk {
+			items[i] = keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets)))
+		} else {
+			items[i] = keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action))
+		}
+	}
+	esc := keys(t, "  [esc] cancel")
+	var trailing []string
+	heading := "choose action (all require confirmation):"
 	if m.bulk {
-		b.WriteString("choose an action (each is confirmed before anything is sent):\n")
-		for _, a := range avail {
-			b.WriteString(keys(t, fmt.Sprintf("  [%s] %-10s applies to %d of %d", menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
-		}
+		heading = "choose an action (each is confirmed before anything is sent):"
 		if un := m.Unavailable(); len(un) > 0 {
-			b.WriteString(t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)) + "\n")
+			trailing = append(trailing, t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)))
 		}
-		b.WriteString(keys(t, "  [esc] cancel") + "\n")
-		return
+		trailing = append(trailing, esc)
+	} else {
+		trailing = append(trailing, esc)
+		if un := m.Unavailable(); len(un) > 0 {
+			trailing = append(trailing, t.Muted.Render("not offered in this phase: "+joinActions(un)))
+		}
 	}
-	b.WriteString("choose action (all require confirmation):\n")
-	var ks []string
-	for _, a := range avail {
-		ks = append(ks, "["+menuKey(a.Action)+"] "+string(a.Action))
+	ctx := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	b.Reset()
+	b.WriteString(m.fitMenu(ctx, heading, items, cur, trailing))
+}
+
+// fitMenu lays out a menu in the pane's rows. Choices come first, so the
+// selected one is always drawn and a taller pane never shows fewer; the
+// spare rows go to the heading, the trailing lines, then the context lines.
+func (m *Model) fitMenu(ctx []string, heading string, items []string, cur int, trailing []string) string {
+	n := len(items)
+	if rows := m.rows; rows > 0 {
+		spare := rows - min(n, rows)
+		if spare < 1 {
+			heading = ""
+		} else {
+			spare--
+		}
+		trailing = trailing[:min(len(trailing), spare)]
+		spare -= len(trailing)
+		if len(ctx) > spare {
+			ctx = nil
+		}
 	}
-	b.WriteString(keys(t, strings.Join(append(ks, "[esc] cancel"), "  ")) + "\n")
-	if un := m.Unavailable(); len(un) > 0 {
-		b.WriteString(t.Muted.Render("not offered in this phase: "+joinActions(un)) + "\n")
+	var lines []string
+	lines = append(lines, ctx...)
+	if heading != "" {
+		lines = append(lines, heading)
 	}
+	start, end := m.menuWindow(n, cur, m.rows)
+	lines = append(lines, items[start:end]...)
+	lines = append(lines, trailing...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// menuWindow returns the slice of n menu rows to draw in rows lines, always
+// holding the cursor row; rows <= 0 means the pane height is unknown and
+// every row is drawn.
+func (m *Model) menuWindow(n, cur, rows int) (start, end int) {
+	if rows <= 0 || n <= rows {
+		m.menuTop = 0
+		return 0, n
+	}
+	top := min(max(m.menuTop, 0), n-rows)
+	if cur < top {
+		top = cur
+	}
+	if cur >= top+rows {
+		top = cur - rows + 1
+	}
+	m.menuTop = top
+	return top, top + rows
 }
 
 func joinActions(as []core.Action) string {

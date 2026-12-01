@@ -163,6 +163,24 @@ func TestCronDrillDetailEscTwice(t *testing.T) {
 	}
 }
 
+// In a drill-down, esc clears the marks before it leaves for the cron list.
+func TestCronDrillEscClearsMarksFirst(t *testing.T) {
+	m, _ := cronRoot(t)
+	deliver(m, pressKey(m, tea.KeyEnter))
+	deliver(m, pressKey(m, tea.KeySpace))
+	if m.listView.MarkCount() != 1 {
+		t.Fatalf("marks = %d, want 1", m.listView.MarkCount())
+	}
+	deliver(m, pressKey(m, tea.KeyEscape))
+	if m.route != RouteList || m.drill == nil || m.listView.MarkCount() != 0 {
+		t.Fatalf("first esc: route %v drill %v marks %d", m.route, m.drill, m.listView.MarkCount())
+	}
+	deliver(m, pressKey(m, tea.KeyEscape))
+	if m.route != RouteCron {
+		t.Fatalf("second esc: route %v", m.route)
+	}
+}
+
 // 0 lists every namespace; a drill-down asks the row's namespace.
 func TestCronAllNamespaces(t *testing.T) {
 	m, rec := cronRoot(t)
@@ -259,16 +277,19 @@ func (o onlyReader) StreamLogs(ctx context.Context, req core.LogRequest, cb func
 	return o.r.StreamLogs(ctx, req, cb)
 }
 
-// f shows the manifest, redacted under redactValues until v; y copies the name.
+// F shows the manifest, redacted under redactValues until v; y copies the name.
 func TestCronRawManifest(t *testing.T) {
 	m, _ := cronRoot(t)
-	typeKeys(m, "f")
+	typeKeys(m, "F")
+	if !m.rawMode {
+		t.Fatal("F did not enter the raw manifest view")
+	}
 	if raw := strings.Join(m.rawLines(), "\n"); !strings.Contains(raw, "demo-token-not-a-real-secret") {
 		t.Fatalf("values hidden by default:\n%s", raw)
 	}
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	m.SetRedactValues(true)
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	raw := strings.Join(m.rawLines(), "\n")
 	if !strings.Contains(raw, "kind: CronWorkflow") || !strings.Contains(raw, "name: demo-etl-hourly") {
 		t.Fatalf("raw view:\n%s", raw)
@@ -276,7 +297,7 @@ func TestCronRawManifest(t *testing.T) {
 	if strings.Contains(raw, "demo-token-not-a-real-secret") || !strings.Contains(raw, "[REDACTED]") {
 		t.Fatalf("raw view not redacted:\n%s", raw)
 	}
-	typeKeys(m, "f")
+	typeKeys(m, "F")
 	typeKeys(m, "v")
 	if raw := strings.Join(m.rawLines(), "\n"); !strings.Contains(raw, "demo-token-not-a-real-secret") {
 		t.Fatalf("v did not reveal the manifest:\n%s", raw)
