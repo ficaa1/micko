@@ -2,11 +2,13 @@ package actions
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
@@ -464,10 +466,7 @@ func (m *Model) Hints() string {
 	gk := shared.Keys.Global
 	nk := shared.Keys.Nav
 	if !m.fits() {
-		switch m.state {
-		case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
-			return "terminal too small  esc cancel"
-		}
+		return "terminal too small  esc cancel"
 	}
 	switch m.state {
 	case StateMenu:
@@ -808,9 +807,35 @@ func (m *Model) SetRows(n int) { m.rows = n }
 // targets in full.
 const minWidth = 44
 
-// fits reports whether the pane can show what a key would act on. When it
-// cannot, only esc is taken.
-func (m *Model) fits() bool { return m.rows >= 0 && (m.width <= 0 || m.width >= minWidth) }
+// fits reports whether the pane shows what a key would act on: a menu its
+// selected row, a confirmation its verb and target. When it does not, only
+// esc is taken. Outcomes and refusals act on nothing, so they always fit.
+func (m *Model) fits() bool {
+	switch m.state {
+	case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
+	default:
+		return true
+	}
+	if m.rows < 0 || (m.width > 0 && m.width < minWidth) {
+		return false
+	}
+	return m.rows == 0 || m.state == StateMenu || m.rows >= m.rowsToName()
+}
+
+// rowsToName is how many rows from the top of a confirmation reach the line
+// that names the action; the target is named above it.
+func (m *Model) rowsToName() int {
+	if m.resource != nil {
+		// Kind, target, server and profile, then the line saying what happens.
+		return 5
+	}
+	for i, l := range strings.Split(ansi.Strip(render(m)), "\n") {
+		if strings.HasPrefix(l, "action:") {
+			return i + 1
+		}
+	}
+	return math.MaxInt
+}
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }
 func target(ref core.Ref) string {

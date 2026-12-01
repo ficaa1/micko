@@ -244,22 +244,28 @@ func TestBulkEscStopsAfterTheRequestInFlight(t *testing.T) {
 	}
 }
 
-// Closing the bulk outcome clears the marks and refreshes the list.
+// Closing the bulk outcome clears the marks and refreshes the list, at any width.
 func TestClosingTheBulkOutcomeRefreshesAndClearsTheMarks(t *testing.T) {
-	m, _ := newFleet(t, "wf-a", "wf-b")
-	keys(m, "space", "j", "space", "a")
-	drive(m, keys(m, "s", "y"), nil)
-	listsBefore := m.deps.reader.(*fleet).ListCalls
-	cmd := keys(m, "esc")
-	if m.actionView.State() != actions.StateIdle || m.listView.MarkCount() != 0 {
-		t.Fatalf("state=%v marks=%d", m.actionView.State(), m.listView.MarkCount())
-	}
-	if cmd == nil || !m.listState.loading {
-		t.Fatal("closing the outcome did not refresh the list")
-	}
-	runCmd(cmd)
-	if m.deps.reader.(*fleet).ListCalls == listsBefore {
-		t.Fatal("no list request followed the close")
+	for _, c := range []struct {
+		key   string
+		width int
+	}{{"esc", 120}, {"enter", 120}, {"enter", 42}} {
+		m, _ := newFleet(t, "wf-a", "wf-b")
+		keys(m, "space", "j", "space", "a")
+		drive(m, keys(m, "s", "y"), nil)
+		m.Update(tea.WindowSizeMsg{Width: c.width, Height: 24})
+		listsBefore := m.deps.reader.(*fleet).ListCalls
+		cmd := keys(m, c.key)
+		if m.actionView.State() != actions.StateIdle || m.listView.MarkCount() != 0 {
+			t.Fatalf("%s at width %d: state=%v marks=%d", c.key, c.width, m.actionView.State(), m.listView.MarkCount())
+		}
+		if cmd == nil || !m.listState.loading {
+			t.Fatalf("%s at width %d: closing the outcome did not refresh the list", c.key, c.width)
+		}
+		runCmd(cmd)
+		if m.deps.reader.(*fleet).ListCalls == listsBefore {
+			t.Fatalf("%s at width %d: no list request followed the close", c.key, c.width)
+		}
 	}
 }
 
@@ -484,6 +490,13 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: h + 1})
 			if got := selectedLine(screen(m)); !strings.Contains(got, "] "+menuLabel(avail[len(avail)-1].Action)) {
 				t.Fatalf("%s: growing from height %d hid the selection:\n%s", c.name, h, screen(m))
+			}
+			// A confirmation that does not show its verb and target takes no y.
+			keys(m, "enter")
+			view, opened := screen(m), m.actionView.State()
+			named := strings.Contains(view, "action:") || strings.Contains(view, "Create one new workflow") || strings.Contains(view, "scheduled runs")
+			if keys(m, "y"); !named && m.actionView.State() != opened {
+				t.Fatalf("%s at height %d: y confirmed an unnamed action:\n%s", c.name, h+1, view)
 			}
 		}
 		// Too narrow to name the action, the menu takes no key but esc.
