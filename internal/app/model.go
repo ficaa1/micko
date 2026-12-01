@@ -643,8 +643,8 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if gk.Back.Matches(key) && m.escLeavesRoute() {
 			return m, m.back()
 		}
-		// In a drill-down, esc returns to the kind's list once the filter is clear.
-		if gk.Back.Matches(key) && m.route == RouteList && m.drill != nil && !m.listView.SearchOn && m.listView.Query() == "" {
+		// In a drill-down, esc returns to the kind's list once the marks and filter are clear.
+		if gk.Back.Matches(key) && m.route == RouteList && m.drill != nil && !m.listView.SearchOn && m.listView.Query() == "" && m.listView.MarkCount() == 0 {
 			return m, m.leaveDrill()
 		}
 		// The list child takes the remaining keys and emits intents, which the root

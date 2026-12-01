@@ -163,6 +163,24 @@ func TestCronDrillDetailEscTwice(t *testing.T) {
 	}
 }
 
+// In a drill-down, esc clears the marks before it leaves for the cron list.
+func TestCronDrillEscClearsMarksFirst(t *testing.T) {
+	m, _ := cronRoot(t)
+	deliver(m, pressKey(m, tea.KeyEnter))
+	deliver(m, pressKey(m, tea.KeySpace))
+	if m.listView.MarkCount() != 1 {
+		t.Fatalf("marks = %d, want 1", m.listView.MarkCount())
+	}
+	deliver(m, pressKey(m, tea.KeyEscape))
+	if m.route != RouteList || m.drill == nil || m.listView.MarkCount() != 0 {
+		t.Fatalf("first esc: route %v drill %v marks %d", m.route, m.drill, m.listView.MarkCount())
+	}
+	deliver(m, pressKey(m, tea.KeyEscape))
+	if m.route != RouteCron {
+		t.Fatalf("second esc: route %v", m.route)
+	}
+}
+
 // 0 lists every namespace; a drill-down asks the row's namespace.
 func TestCronAllNamespaces(t *testing.T) {
 	m, rec := cronRoot(t)
