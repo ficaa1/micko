@@ -578,8 +578,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		// ? opens help except inside text entry.
-		if gk.Help.Matches(key) && !m.textEntryActive() {
+		// ? opens help except inside text entry and the raw view, which draws
+		// nothing but its content.
+		if gk.Help.Matches(key) && !m.textEntryActive() && !m.rawMode {
 			m.help.Toggle()
 			return m, nil
 		}

@@ -220,14 +220,17 @@ func TestAFailedBrowserOpenStillCopiesTheLink(t *testing.T) {
 	}
 }
 
-// The raw view only scrolls and leaves; no key there starts an action.
+// The raw view only scrolls and leaves; no key there starts an action or opens help.
 func TestTheRawViewOnlyScrollsAndLeaves(t *testing.T) {
 	m, _ := rawRoot(t)
 	keys(m, "F")
-	for _, k := range []string{"a", "s", "u", "r", "enter"} {
+	for _, k := range []string{"a", "s", "u", "r", "enter", "?"} {
 		keys(m, k)
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
 			t.Fatalf("key %q opened the action pane from the raw view", k)
+		}
+		if m.help.IsOpen() {
+			t.Fatalf("key %q opened help behind the raw view", k)
 		}
 		if !m.rawMode {
 			t.Fatalf("key %q left the raw view", k)
