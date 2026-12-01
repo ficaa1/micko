@@ -211,27 +211,21 @@ func TestPTYExits(t *testing.T) {
 	}
 }
 
-// The first frame at every size keeps the key hints, draws the bordered
-// shell with the context band where it fits, carries each phase as a glyph
-// and a word, and asks for room where nothing fits; q quits from each.
+// The first frame shows the shell or resize guidance, and q quits from either.
 func TestPTYFirstFrame(t *testing.T) {
 	cases := []struct {
 		cols, rows int
 		want       []string
-		absent     []string
 	}{
-		{100, 30, []string{"┌", "└", "Workflows", "READ ONLY", "ns: demo", "? help", "✗ Failed", "● Running", demoListed}, nil},
-		{80, 24, []string{"40m", demoListed}, nil},
-		{100, 14, []string{"? help", demoListed}, nil},
-		{100, 11, []string{"? help"}, nil},
-		{100, 9, []string{"? help"}, nil},
-		{50, 16, []string{"help"}, []string{"┌"}},
-		{40, 10, []string{"too small"}, nil},
+		{100, 30, []string{"┌", "└", "Workflows", "READ ONLY", "ns: demo", "? help", "✗ Failed", "● Running", demoListed}},
+		{80, 24, []string{"40m", demoListed}},
+		{60, 12, []string{"? help", demoListed}},
+		{40, 10, []string{"q quit  ctrl+c quit"}},
 	}
 	for _, c := range cases {
 		t.Run(strconv.Itoa(c.cols)+"x"+strconv.Itoa(c.rows), func(t *testing.T) {
 			p := start(t, c.cols, c.rows, "--demo")
-			await(t, p, c.want, c.absent)
+			await(t, p, c.want, nil)
 			quit(t, p, "q")
 		})
 	}
@@ -326,7 +320,7 @@ func TestPTYDemoJourneys(t *testing.T) {
 			{keys: []string{"esc"}, clear: true, want: []string{"Sort: newest"}},
 		}, nil},
 		{"resizing re-lays out the frame", 120, 40, []step{
-			{resize: [2]int{100, 10}, clear: true, want: []string{"? help", demoListed}},
+			{resize: [2]int{100, 12}, clear: true, want: []string{"? help", demoListed}},
 			{resize: [2]int{90, 16}, clear: true, want: []string{"└", "? help"}},
 			{resize: [2]int{40, 10}, want: []string{"too small"}},
 			{resize: [2]int{120, 40}, clear: true, after: "Resize to at least", want: []string{demoListed}},

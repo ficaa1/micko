@@ -190,20 +190,6 @@ func TestPaneGoldenSnapshots(t *testing.T) {
 	golden(t, "marks-query", f.Render(m.theme))
 }
 
-// Panes below the usable width show resize guidance and reachable quit and help keys.
-func TestResizeNotice(t *testing.T) {
-	for _, w := range []int{1, 40, 59} {
-		m := newList(t)
-		m.SetSize(w, 12)
-		got := body(&m)
-		for _, want := range []string{"too small", "Resize to at least 60 columns", "q quit", "? help"} {
-			if !strings.Contains(got, want) {
-				t.Fatalf("width %d missing %q: %s", w, want, got)
-			}
-		}
-	}
-}
-
 // The list advertises its compact footer keys and adapts to active marks or filters.
 func TestHints(t *testing.T) {
 	m := newList(t)

@@ -503,21 +503,16 @@ func TestCellsAreSanitized(t *testing.T) {
 	}
 }
 
-// The table keeps to the pane at every width; below 60 cells the pane asks
-// for room.
+// The table keeps to the pane width.
 func TestWidths(t *testing.T) {
 	m := newThings()
-	for _, w := range []int{60, 76, 100, 136} {
+	for _, w := range []int{56, 76, 100, 136} {
 		m.SetSize(w, 20)
 		for _, l := range m.BodyLines(epoch) {
 			if n := ansi.StringWidth(ansi.Strip(l)); n > w {
 				t.Fatalf("width %d: line of %d cells: %q", w, n, l)
 			}
 		}
-	}
-	m.SetSize(50, 10)
-	if !strings.Contains(body(m), "Resize to at least 60 columns") {
-		t.Fatalf("no resize notice at 50 cells:\n%s", body(m))
 	}
 }
 

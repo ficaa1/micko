@@ -202,7 +202,7 @@ func TestHeaderBadgeFollowsTheSafetyMode(t *testing.T) {
 		{"demo", actions.Options{AllowActions: true, Demo: true}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			for _, width := range []int{48, 80, 140} {
+			for _, width := range []int{60, 80, 140} {
 				clock := testkit.NewFakeClock(testkit.FixtureEpoch)
 				m := resize(t, NewRoot(testkit.DemoReader(clock), clock, "demo", time.Second, c.opts), width, 20)
 				head := strings.Split(m.View().Content, "\n")[0]

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- micko needs at least 60 columns and 12 rows. A smaller terminal shows
+  resize guidance and only takes the quit keys.
+
 ## 0.9.1
 
 - Some keys have changed. In the action menu `r` resumes, `R` retries (it

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func rawRoot(t *testing.T) (*Root, core.Workflow) {
 	f := &testkit.FakeReader{Workflows: map[core.Ref]core.Workflow{wf.Summary.Ref: wf}}
 	m := NewRoot(f, testkit.NewFakeClock(testkit.FixtureEpoch), "ns", time.Second,
 		actions.Options{ReadOnly: true, Server: "http://127.0.0.1:2746", Profile: "team-prod"})
-	m.width, m.height = 120, 30
+	resize(t, m, 120, 30)
 	m.listView.SetItems([]core.Summary{wf.Summary}, testkit.FixtureEpoch)
 	return m, wf
 }
@@ -55,48 +56,59 @@ func TestRawViewDropsEveryBorderAndBand(t *testing.T) {
 
 // A line wider than the screen pans into view, tabs counted to their stops.
 func TestRawViewPansAcrossLinesWiderThanTheScreen(t *testing.T) {
-	m, _ := rawRoot(t)
-	m.width = 16
+	m, wf := rawRoot(t)
+	a, b, c := strings.Repeat("a", 30), strings.Repeat("b", 30), strings.Repeat("c", 10)
+	uid := strings.Repeat("d", 40)
+	wf.Summary.Ref.Name = a + b + c
+	wf.Summary.Ref.UID = uid
+	m.listView.SetItems([]core.Summary{wf.Summary}, testkit.FixtureEpoch)
+	resize(t, m, 60, 12)
 	keys(m, "F")
 	firstRow := func() string { return strings.SplitN(screen(m), "\n", 2)[0] }
 
-	if !strings.HasPrefix(firstRow(), "deploy-multi-lay") {
+	if !strings.HasPrefix(firstRow(), a+b) {
 		t.Fatalf("first row = %q", firstRow())
 	}
 	if !strings.Contains(screen(m), "h/l pan") {
 		t.Fatal("the hint must offer panning when a line is cut")
 	}
-	for _, c := range []struct{ key, want string }{
-		{"l", "ulti-layer-abc  "},
-		{"l", "er-abc  Running "},
-		{"h", "ulti-layer-abc  "},
-		{"$", "-multi-layer-abc"},
-		{"l", "-multi-layer-abc"},
+	middle := b + c + "  Running " + strings.Repeat("d", 10)
+	end := c + "  Running " + uid
+	for _, step := range []struct{ key, want string }{
+		{"l", middle},
+		{"l", end},
+		{"h", middle},
+		{"$", end},
+		{"l", end},
 	} {
-		keys(m, c.key)
-		if got := firstRow(); got != c.want {
-			t.Fatalf("after %s the first row = %q, want %q", c.key, got, c.want)
+		keys(m, step.key)
+		if got := firstRow(); got != step.want {
+			t.Fatalf("after %s the first row = %q, want %q", step.key, got, step.want)
 		}
 	}
 	keys(m, "0")
-	if !strings.HasPrefix(firstRow(), "deploy-multi-lay") {
+	if !strings.HasPrefix(firstRow(), a+b) {
 		t.Fatalf("after 0 the first row = %q", firstRow())
 	}
 
 	keys(m, "$")
-	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	if !strings.HasPrefix(firstRow(), "deploy-multi-layer-abc") {
+	resize(t, m, 120, 30)
+	if !strings.HasPrefix(firstRow(), wf.Summary.Ref.Name) {
 		t.Fatalf("after widening the first row = %q, want the line's start", firstRow())
 	}
 }
 
 // w wraps a line wider than the screen onto rows of the screen's width.
 func TestRawViewWrapsLinesWiderThanTheScreen(t *testing.T) {
-	m, _ := rawRoot(t)
-	m.width = 16
+	m, wf := rawRoot(t)
+	prefix := strings.Repeat("a", 60)
+	wf.Summary.Ref.Name = prefix + "wf"
+	wf.Summary.Ref.UID = "uid-abc"
+	m.listView.SetItems([]core.Summary{wf.Summary}, testkit.FixtureEpoch)
+	resize(t, m, 60, 12)
 	keys(m, "F", "w", "l")
 	rows := strings.Split(screen(m), "\n")
-	want := []string{"deploy-multi-lay", "er-abc  Running ", "synthetic-uid-de", "ploy-multi-layer", "-abc"}
+	want := []string{prefix, "wf  Running uid-abc"}
 	for i, w := range want {
 		if rows[i] != w {
 			t.Fatalf("wrapped row %d = %q, want %q\n%s", i, rows[i], w, screen(m))
@@ -107,23 +119,29 @@ func TestRawViewWrapsLinesWiderThanTheScreen(t *testing.T) {
 	}
 
 	keys(m, "w")
-	if rows := strings.Split(screen(m), "\n"); !strings.HasPrefix(rows[0], "deploy-multi-layer-abc") {
+	if rows := strings.Split(screen(m), "\n"); !strings.HasPrefix(rows[0], wf.Summary.Ref.Name) {
 		t.Fatalf("w did not unwrap: %q", rows[0])
 	}
 
-	// G reaches the last wrapped row at any height, and widening the
-	// screen afterwards still shows the line.
-	for _, w := range []int{16, 24} {
-		for _, h := range []int{3, 4, 6} {
+	// G reaches the last wrapped row and widening the screen keeps the content in view.
+	items := make([]core.Summary, 12)
+	for i := range items {
+		items[i] = wf.Summary
+		items[i].Ref.Name += strconv.Itoa(i)
+		items[i].Ref.UID = "uid-" + strconv.Itoa(i) + "-abc"
+	}
+	for _, w := range []int{60, 64} {
+		for _, h := range []int{12, 14} {
 			m, _ := rawRoot(t)
-			m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+			m.listView.SetItems(items, testkit.FixtureEpoch)
+			resize(t, m, w, h)
 			keys(m, "F", "w", "G")
 			body := strings.TrimRight(strings.Join(strings.Split(screen(m), "\n")[:h-1], "\n"), "\n")
 			if !strings.HasSuffix(body, "-abc") {
 				t.Fatalf("%dx%d: G did not reach the last wrapped row\n%s", w, h, screen(m))
 			}
-			m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-			if rows := strings.Split(screen(m), "\n"); !strings.HasPrefix(rows[0], "deploy-multi-layer-abc") {
+			resize(t, m, 120, 30)
+			if rows := strings.Split(screen(m), "\n"); !strings.HasPrefix(rows[0], wf.Summary.Ref.Name) {
 				t.Fatalf("%dx%d widened: first row = %q", w, h, rows[0])
 			}
 		}
