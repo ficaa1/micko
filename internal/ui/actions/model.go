@@ -106,8 +106,12 @@ type Model struct {
 	edits       map[int]string
 	cursor      int
 	menuCursor  int
-	editBuf     string
-	memoized    bool
+	// menuTop is the first menu row drawn when the pane is too short for all.
+	menuTop int
+	// rows is the pane's body height; zero means unknown.
+	rows     int
+	editBuf  string
+	memoized bool
 }
 
 var _ tea.Model = (*Model)(nil)
@@ -328,7 +332,7 @@ func (m *Model) OpenMenu() {
 		return
 	}
 	m.state = StateMenu
-	m.menuCursor = 0
+	m.menuCursor, m.menuTop = 0, 0
 	m.reason = ""
 }
 
@@ -788,6 +792,9 @@ func (m *Model) View() tea.View {
 
 // SetTheme replaces the style set the pane is drawn in.
 func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
+
+// SetRows sets the pane's body height, which bounds the menu.
+func (m *Model) SetRows(n int) { m.rows = n }
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }
 func target(ref core.Ref) string {

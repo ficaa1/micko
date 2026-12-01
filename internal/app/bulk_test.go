@@ -408,3 +408,37 @@ func TestDeletingFromTheDetailReturnsToTheList(t *testing.T) {
 		t.Fatalf("sent=%v route=%v, want one delete and the list", f.sentNames(), m.route)
 	}
 }
+
+// The selected action row stays on screen at every terminal height.
+func TestTheSelectedActionStaysVisible(t *testing.T) {
+	for h := 8; h <= 30; h++ {
+		m, _ := newFleet(t, "wf-a", "wf-b")
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
+		keys(m, "space", "j", "space", "a")
+		avail := m.actionView.Available()
+		for i, a := range avail {
+			if i > 0 {
+				keys(m, "j")
+			}
+			if !selectedShown(screen(m), a.Action) {
+				t.Fatalf("height %d: row %d (%s) is selected but not shown:\n%s", h, i, a.Action, screen(m))
+			}
+		}
+		for range avail {
+			keys(m, "k")
+		}
+		if !selectedShown(screen(m), avail[0].Action) {
+			t.Fatalf("height %d: the first row is not shown after scrolling back:\n%s", h, screen(m))
+		}
+	}
+}
+
+// selectedShown reports whether the screen draws action as the selected menu row.
+func selectedShown(view string, action core.Action) bool {
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "> [") && strings.Contains(line, "] "+string(action)+" ") {
+			return true
+		}
+	}
+	return false
+}

@@ -908,6 +908,7 @@ func (m *Root) View() tea.View {
 		f.Route = "action"
 		f.Hints = m.actionView.Hints()
 		f.Help = ""
+		m.actionView.SetRows(f.BodyHeight())
 		f.Body = splitLines(m.actionView.View().Content)
 		return m.finishView(f)
 	}

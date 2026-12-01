@@ -295,33 +295,76 @@ func renderMenu(b *strings.Builder, m *Model) {
 	t := m.theme
 	avail := m.Available()
 	cur := m.clampedMenuCursor(len(avail))
+	un := m.Unavailable()
+	trailing := 1
+	if len(un) > 0 {
+		trailing++
+	}
+	// In a pane too short for the context lines and a few rows, the rows win:
+	// the border already names the action, and a selection must be seen.
+	if m.rows > 0 && strings.Count(b.String(), "\n")+1+min(len(avail), 3)+trailing > m.rows {
+		b.Reset()
+	}
 	if m.bulk {
 		b.WriteString("choose an action (each is confirmed before anything is sent):\n")
-		for i, a := range avail {
-			mark := "  "
-			if i == cur {
-				mark = "> "
-			}
-			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
+	} else {
+		b.WriteString("choose action (all require confirmation):\n")
+	}
+	budget := 0
+	if m.rows > 0 {
+		budget = max(1, m.rows-strings.Count(b.String(), "\n")-trailing)
+	}
+	start, end := m.menuWindow(len(avail), cur, budget)
+	if start > 0 {
+		b.WriteString(t.Muted.Render(fmt.Sprintf("  ↑ %d more", start)) + "\n")
+	}
+	for i := start; i < end; i++ {
+		a := avail[i]
+		mark := "  "
+		if i == cur {
+			mark = "> "
 		}
-		if un := m.Unavailable(); len(un) > 0 {
+		if m.bulk {
+			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
+		} else {
+			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action)) + "\n")
+		}
+	}
+	if end < len(avail) {
+		b.WriteString(t.Muted.Render(fmt.Sprintf("  ↓ %d more", len(avail)-end)) + "\n")
+	}
+	if m.bulk {
+		if len(un) > 0 {
 			b.WriteString(t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)) + "\n")
 		}
 		b.WriteString(keys(t, "  [esc] cancel") + "\n")
 		return
 	}
-	b.WriteString("choose action (all require confirmation):\n")
-	for i, a := range avail {
-		mark := "  "
-		if i == cur {
-			mark = "> "
-		}
-		b.WriteString(keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action)) + "\n")
-	}
 	b.WriteString(keys(t, "  [esc] cancel") + "\n")
-	if un := m.Unavailable(); len(un) > 0 {
+	if len(un) > 0 {
 		b.WriteString(t.Muted.Render("not offered in this phase: "+joinActions(un)) + "\n")
 	}
+}
+
+// menuWindow returns the slice of n menu rows to draw in rows lines,
+// counting the "more" markers, so the cursor row is always among them.
+// rows <= 0 means the pane height is unknown and every row is drawn.
+func (m *Model) menuWindow(n, cur, rows int) (start, end int) {
+	if rows <= 0 || n <= rows {
+		m.menuTop = 0
+		return 0, n
+	}
+	// Both markers may show; one item row is the least that is useful.
+	items := max(1, rows-2)
+	top := min(max(m.menuTop, 0), n-items)
+	if cur < top {
+		top = cur
+	}
+	if cur >= top+items {
+		top = cur - items + 1
+	}
+	m.menuTop = top
+	return top, top + items
 }
 
 func joinActions(as []core.Action) string {
