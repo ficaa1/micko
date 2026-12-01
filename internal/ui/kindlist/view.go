@@ -10,10 +10,6 @@ import (
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
-// minUsableWidth is the narrowest pane the table is drawn in, the same bound
-// the workflow list uses.
-const minUsableWidth = 60
-
 // sideInfoWidth is the pane width from which the info panel sits beside the
 // table instead of below it. Narrower, a side panel would leave neither the
 // table nor the panel wide enough to read.
@@ -28,13 +24,6 @@ const minRestWidth = 10
 // BodyLines renders the pane body: the toolbar, the table and, when open,
 // the info panel.
 func (m *Model[T]) BodyLines(now time.Time) []string {
-	if m.width > 0 && m.width < minUsableWidth {
-		return []string{
-			"micko: terminal too small (" + strconv.Itoa(m.width) + "x" + strconv.Itoa(m.height) + ")",
-			"Resize to at least 60 columns to show the " + m.spec.Noun + " list.",
-			"q quit  ? help  ctrl+c quit",
-		}
-	}
 	toolbar := m.toolbarLines()
 	if !m.info {
 		lines := append(toolbar, m.tableLines(m.width, m.height-len(toolbar), now)...)

@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/core"
@@ -63,6 +65,7 @@ type Root struct {
 
 	// width and height are the last known terminal size.
 	width, height int
+	sizeKnown     bool
 
 	// quitting marks the exit path.
 	quitting bool
@@ -502,6 +505,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.sizeKnown = true
 		m.resizeChildren(msg)
 		return m, nil
 
@@ -513,6 +517,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.nextMascotBeat()
 
 	case tea.PasteMsg:
+		if m.terminalTooSmall() {
+			return m, nil
+		}
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
 			_, cmd := m.actionView.Update(msg)
 			return m, cmd
@@ -528,6 +535,12 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Ctrl-C quits globally, including while a child modal owns input.
 		if gk.QuitForce.Matches(key) {
 			return m, m.quit()
+		}
+		if m.terminalTooSmall() {
+			if gk.Quit.Matches(key) {
+				return m, m.quit()
+			}
+			return m, nil
 		}
 		// A non-idle action modal owns all remaining input.
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
@@ -892,9 +905,30 @@ func terminalWatchMode(mode string) bool {
 	return mode == "authentication/permission required" || mode == "rate limited; refresh required"
 }
 
-// View renders every route through the same shell: context band, bordered
-// pane and key-hint band.
+func (m *Root) terminalTooSmall() bool {
+	return m.sizeKnown && (m.width < shell.MinWidth || m.height < shell.MinHeight)
+}
+
+func (m *Root) resizeView() tea.View {
+	lines := []string{
+		fmt.Sprintf("micko: terminal too small (%dx%d)", m.width, m.height),
+		fmt.Sprintf("Resize to at least %d×%d.", shell.MinWidth, shell.MinHeight),
+		"q quit  ctrl+c quit",
+	}
+	lines = shared.ClampLines(lines, m.height)
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, m.width, "…")
+	}
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	return v
+}
+
+// View renders the active screen.
 func (m *Root) View() tea.View {
+	if m.terminalTooSmall() {
+		return m.resizeView()
+	}
 	// The raw view skips the shell: it shows nothing but content.
 	if m.rawMode {
 		return m.rawView()
@@ -921,11 +955,7 @@ func (m *Root) View() tea.View {
 			f.Title = "Bulk action"
 		}
 		f.Route = "action"
-		rows := f.VisibleBodyRows()
-		if f.Height > 0 && rows == 0 {
-			rows = -1
-		}
-		m.actionView.SetRows(rows)
+		m.actionView.SetRows(f.BodyHeight())
 		f.Hints = m.actionView.Hints()
 		f.Help = ""
 		f.Body = splitLines(m.actionView.View().Content)

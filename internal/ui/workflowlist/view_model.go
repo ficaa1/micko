@@ -18,13 +18,7 @@ func (m *Model) PaneTitle() string { return "Workflows" }
 
 // BodyLines renders the pane content for the shell: toolbar, column heads
 // and the visible row window, with no title and no footer.
-//
-// Below the minimum usable width the whole pane becomes the resize notice:
-// a 40-column table is not a degraded table, it is unreadable.
 func (m *Model) BodyLines(now time.Time) []string {
-	if m.width > 0 && m.width < minUsableWidth {
-		return strings.Split(strings.TrimRight(m.resizeNotice(), "\n"), "\n")
-	}
 	lines := m.frameLines(now)
 	if m.height > 0 {
 		lines = shared.ClampLines(lines, m.height)
@@ -239,18 +233,6 @@ const markGlyph = "◆" // black diamond
 // watchGlyph flags a watched row in the mark gutter. A marked row shows the
 // mark instead, since the mark is what an action acts on.
 const watchGlyph = "◉" // fisheye
-
-// minUsableWidth is the width below which a resize notice replaces the list (<60 cols).
-const minUsableWidth = 60
-
-// resizeNotice renders the <60-col notice while preserving quit/help.
-func (m *Model) resizeNotice() string {
-	var b strings.Builder
-	b.WriteString("micko: terminal too small (" + strconv.Itoa(m.width) + "x" + strconv.Itoa(m.height) + ")\n")
-	b.WriteString("Resize to at least 60 columns to show the workflow list.\n")
-	b.WriteString("q quit  ? help  ctrl+c quit\n")
-	return b.String()
-}
 
 // toolbarView is the Search/Phase/Sort/state line. It must surface the
 // local search scope and the incomplete count visibly.

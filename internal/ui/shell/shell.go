@@ -10,11 +10,11 @@ import (
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
-// minBorderWidth is the narrowest terminal that still gets a border. Below
-// it the four columns the border costs are worth more as content, so the
-// layout degrades to plain bands (the route bodies keep their own narrow
-// notices below 60 columns).
-const minBorderWidth = 60
+// MinWidth and MinHeight are the minimum terminal dimensions.
+const (
+	MinWidth  = 60
+	MinHeight = 12
+)
 
 // borderRows is the vertical cost of the pane border (top and bottom).
 const borderRows = 2
@@ -63,7 +63,7 @@ type Frame struct {
 // bordered reports whether this frame is wide enough for the pane border.
 // A width of 0 means "not known yet", which cannot be bordered safely: the
 // border needs a column count to close on.
-func (f Frame) bordered() bool { return f.Width >= minBorderWidth }
+func (f Frame) bordered() bool { return f.Width >= MinWidth }
 
 // titleRows returns the heading height, including borders when present.
 func (f Frame) titleRows() int {
@@ -104,18 +104,6 @@ func (f Frame) BodyHeight() int {
 	// Never zero: a frame this short is unusable anyway, and one content
 	// line is more honest than an empty pane.
 	return 1
-}
-
-// VisibleBodyRows is how many body rows reach the terminal once the frame is
-// clamped to its height, which keeps the rows above the body and the footer
-// and drops the rest. It is BodyHeight when the frame fits and 0 when no
-// body row survives; an unknown height gives BodyHeight.
-func (f Frame) VisibleBodyRows() int {
-	if f.Height <= 0 {
-		return f.BodyHeight()
-	}
-	above := 1 + f.perchRows() + min(f.titleRows(), 1)
-	return min(f.BodyHeight(), max(0, f.Height-1-above))
 }
 
 func (f Frame) chromeRows() int {

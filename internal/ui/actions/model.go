@@ -798,8 +798,7 @@ func (m *Model) View() tea.View {
 // SetTheme replaces the style set the pane is drawn in.
 func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 
-// SetRows sets the pane's visible body rows, which bound the menu. Below
-// zero, nothing of the pane is visible.
+// SetRows sets the pane's body height, which bounds the menu and confirmations.
 func (m *Model) SetRows(n int) { m.rows = n }
 
 // fits reports whether the pane shows what a key would act on, unclipped:
@@ -811,9 +810,6 @@ func (m *Model) fits() bool {
 	case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
 	default:
 		return true
-	}
-	if m.rows < 0 {
-		return false
 	}
 	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 	for _, n := range m.namingLines(lines) {

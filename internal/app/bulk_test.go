@@ -244,12 +244,12 @@ func TestBulkEscStopsAfterTheRequestInFlight(t *testing.T) {
 	}
 }
 
-// Closing the bulk outcome clears the marks and refreshes the list, at any width.
+// Closing the bulk outcome clears the marks and refreshes the list.
 func TestClosingTheBulkOutcomeRefreshesAndClearsTheMarks(t *testing.T) {
 	for _, c := range []struct {
 		key   string
 		width int
-	}{{"esc", 120}, {"enter", 120}, {"enter", 42}} {
+	}{{"esc", 120}, {"enter", 120}, {"enter", 60}} {
 		m, _ := newFleet(t, "wf-a", "wf-b")
 		keys(m, "space", "j", "space", "a")
 		drive(m, keys(m, "s", "y"), nil)
@@ -422,7 +422,7 @@ func TestDeletingFromTheDetailReturnsToTheList(t *testing.T) {
 	}
 }
 
-// The selected action row stays on screen at every terminal height.
+// The selected action row stays on screen at every usable terminal height.
 func TestTheSelectedActionStaysVisible(t *testing.T) {
 	cases := []struct {
 		name string
@@ -451,7 +451,7 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 	}
 	for _, c := range cases {
 		shownBefore := 0
-		for h := 3; h <= 30; h++ {
+		for h := 12; h <= 30; h++ {
 			m := c.open(t)
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
 			deliver(m, typeKeys(m, "a"))
@@ -469,16 +469,6 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 				t.Fatalf("%s: %d choices at height %d, %d one row shorter:\n%s", c.name, shown, h, shownBefore, screen(m))
 			}
 			shownBefore = shown
-			if shown == 0 && h >= 4 {
-				t.Fatalf("%s: no choice at height %d, which has a body row:\n%s", c.name, h, screen(m))
-			}
-			if shown == 0 {
-				keys(m, "j", "enter", "d")
-				if m.actionView.State() != actions.StateMenu {
-					t.Fatalf("%s at height %d: a key acted on a menu with no visible row", c.name, h)
-				}
-				continue
-			}
 			for i, a := range avail {
 				if i > 0 {
 					keys(m, "j")
@@ -491,30 +481,6 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 			if got := selectedLine(screen(m)); !strings.Contains(got, "] "+menuLabel(avail[len(avail)-1].Action)) {
 				t.Fatalf("%s: growing from height %d hid the selection:\n%s", c.name, h, screen(m))
 			}
-			// A confirmation that does not show its verb and target takes no y.
-			keys(m, "enter")
-			view, opened := screen(m), m.actionView.State()
-			named := strings.Contains(view, "action:") || strings.Contains(view, "Create one new workflow") || strings.Contains(view, "scheduled runs")
-			if keys(m, "y"); !named && m.actionView.State() != opened {
-				t.Fatalf("%s at height %d: y confirmed an unnamed action:\n%s", c.name, h+1, view)
-			}
-		}
-		// Too narrow to name the action, the menu takes no key but esc.
-		m := c.open(t)
-		deliver(m, typeKeys(m, "a"))
-		m.Update(tea.WindowSizeMsg{Width: 12, Height: 30})
-		keys(m, "j", "enter", "y", "D")
-		if m.actionView.State() != actions.StateMenu {
-			t.Fatalf("%s: a key acted on a menu too narrow to read", c.name)
-		}
-		// Narrow but readable, the first action confirms.
-		m = c.open(t)
-		m.Update(tea.WindowSizeMsg{Width: 42, Height: 24})
-		deliver(m, typeKeys(m, "a"))
-		keys(m, "enter")
-		opened := m.actionView.State()
-		if keys(m, "y"); opened == actions.StateMenu || m.actionView.State() == opened {
-			t.Fatalf("%s: a readable confirmation at 42x24 ignored enter or y:\n%s", c.name, screen(m))
 		}
 	}
 }

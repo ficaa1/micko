@@ -4,6 +4,8 @@ How to connect micko to a cluster and what each part of it does. Every key is
 listed in [keybindings](keybindings.md); every config key is in
 [the example config](micko.config.example.yaml).
 
+micko requires a terminal of at least 60 columns × 12 rows.
+
 ## Connect
 
 With no profiles, `micko` opens setup; `P` then `+ new profile` opens it
