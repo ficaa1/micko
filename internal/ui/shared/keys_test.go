@@ -1,6 +1,9 @@
 package shared
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Every scope's built-in keybindings stay free of duplicate keys and global collisions.
 func TestDefaultKeysHaveNoCollisions(t *testing.T) {
@@ -93,8 +96,9 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 		km.Actions.Resume, km.Actions.Suspend, km.Actions.Retry, km.Actions.Resubmit,
 		km.Actions.Stop, km.Actions.Terminate, km.Actions.Delete, km.Actions.Submit,
 	} {
+		// Confirmation dispatch lowercases the key, so Y confirms too.
 		for _, k := range km.Actions.Confirm.Keys {
-			if b.Matches(k) {
+			if b.Matches(k) || b.Matches(strings.ToUpper(k)) {
 				t.Errorf("action %q shares confirmation key %q", b.Desc, k)
 			}
 		}

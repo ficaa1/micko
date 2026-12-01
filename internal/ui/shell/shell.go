@@ -106,9 +106,17 @@ func (f Frame) BodyHeight() int {
 	return 1
 }
 
-// BodyShown reports whether the terminal has room for a body row below the
-// chrome. An unknown height counts as room.
-func (f Frame) BodyShown() bool { return f.Height <= 0 || f.Height > f.chromeRows() }
+// VisibleBodyRows is how many body rows reach the terminal once the frame is
+// clamped to its height, which keeps the rows above the body and the footer
+// and drops the rest. It is BodyHeight when the frame fits and 0 when no
+// body row survives; an unknown height gives BodyHeight.
+func (f Frame) VisibleBodyRows() int {
+	if f.Height <= 0 {
+		return f.BodyHeight()
+	}
+	above := 1 + f.perchRows() + min(f.titleRows(), 1)
+	return min(f.BodyHeight(), max(0, f.Height-1-above))
+}
 
 func (f Frame) chromeRows() int {
 	return bandRows + f.titleRows() + f.perchRows() + f.floorRows()

@@ -921,8 +921,8 @@ func (m *Root) View() tea.View {
 			f.Title = "Bulk action"
 		}
 		f.Route = "action"
-		rows := f.BodyHeight()
-		if !f.BodyShown() {
+		rows := f.VisibleBodyRows()
+		if f.Height > 0 && rows == 0 {
 			rows = -1
 		}
 		m.actionView.SetRows(rows)

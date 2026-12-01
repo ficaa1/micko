@@ -463,8 +463,11 @@ func (m *Model) Hints() string {
 	ak := shared.Keys.Actions
 	gk := shared.Keys.Global
 	nk := shared.Keys.Nav
-	if m.rows < 0 {
-		return "terminal too short  esc cancel"
+	if !m.fits() {
+		switch m.state {
+		case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
+			return "terminal too small  esc cancel"
+		}
 	}
 	switch m.state {
 	case StateMenu:
@@ -506,7 +509,7 @@ func (m *Model) Hints() string {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok && (m.rows >= 0 || shared.Keys.Global.Back.Matches(key.String())) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && (m.fits() || shared.Keys.Global.Back.Matches(key.String())) {
 		switch m.state {
 		case StateMenu:
 			m.updateMenu(key)
@@ -797,9 +800,17 @@ func (m *Model) View() tea.View {
 // SetTheme replaces the style set the pane is drawn in.
 func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 
-// SetRows sets the pane's body height, which bounds the menu. Below zero,
-// nothing of the pane is visible, so only esc is taken.
+// SetRows sets the pane's visible body rows, which bound the menu. Below
+// zero, nothing of the pane is visible.
 func (m *Model) SetRows(n int) { m.rows = n }
+
+// minWidth is the narrowest terminal whose pane names the action and its
+// targets in full.
+const minWidth = 44
+
+// fits reports whether the pane can show what a key would act on. When it
+// cannot, only esc is taken.
+func (m *Model) fits() bool { return m.rows >= 0 && (m.width <= 0 || m.width >= minWidth) }
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }
 func target(ref core.Ref) string {

@@ -73,13 +73,20 @@ func (f *fleet) sentNames() []string {
 	return out
 }
 
-// newFleet is an armed root on a fresh list of running workflows.
+// newFleet is an armed root on a fresh list of workflows, running unless a
+// name ends in =Phase; =Suspended is a suspended running workflow.
 func newFleet(t *testing.T, names ...string) (*Root, *fleet) {
 	t.Helper()
 	f := &fleet{FakeReader: &testkit.FakeReader{Workflows: map[core.Ref]core.Workflow{}}, failSend: map[string]error{}, replaced: map[string]bool{}}
 	var items []core.Summary
 	for i, name := range names {
-		wf := testkit.SyntheticWorkflow("ns", name, "Running", testkit.FixtureEpoch.Add(-time.Duration(i)*time.Minute))
+		name, phase, _ := strings.Cut(name, "=")
+		suspended := phase == "Suspended"
+		if phase == "" || suspended {
+			phase = "Running"
+		}
+		wf := testkit.SyntheticWorkflow("ns", name, phase, testkit.FixtureEpoch.Add(-time.Duration(i)*time.Minute))
+		wf.Summary.Suspended = suspended
 		f.Workflows[wf.Summary.Ref] = wf
 		f.Order = append(f.Order, wf.Summary.Ref)
 		items = append(items, wf.Summary)
@@ -420,6 +427,11 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 			keys(m, "space", "j", "space")
 			return m
 		}},
+		{"mixed bulk", func(t *testing.T) *Root {
+			m, _ := newFleet(t, "wf-a", "wf-b=Suspended", "wf-c=Failed")
+			keys(m, "space", "j", "space", "j", "space")
+			return m
+		}},
 		{"single", func(t *testing.T) *Root {
 			m, _ := newFleet(t, "wf-a")
 			return m
@@ -451,6 +463,9 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 				t.Fatalf("%s: %d choices at height %d, %d one row shorter:\n%s", c.name, shown, h, shownBefore, screen(m))
 			}
 			shownBefore = shown
+			if shown == 0 && h >= 4 {
+				t.Fatalf("%s: no choice at height %d, which has a body row:\n%s", c.name, h, screen(m))
+			}
 			if shown == 0 {
 				keys(m, "j", "enter", "d")
 				if m.actionView.State() != actions.StateMenu {
@@ -470,6 +485,14 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 			if got := selectedLine(screen(m)); !strings.Contains(got, "] "+menuLabel(avail[len(avail)-1].Action)) {
 				t.Fatalf("%s: growing from height %d hid the selection:\n%s", c.name, h, screen(m))
 			}
+		}
+		// Too narrow to name the action, the menu takes no key but esc.
+		m := c.open(t)
+		deliver(m, typeKeys(m, "a"))
+		m.Update(tea.WindowSizeMsg{Width: 20, Height: 30})
+		keys(m, "j", "enter", "y", "D")
+		if m.actionView.State() != actions.StateMenu {
+			t.Fatalf("%s: a key acted on a menu too narrow to read", c.name)
 		}
 	}
 }

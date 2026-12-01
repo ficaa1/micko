@@ -327,26 +327,22 @@ func renderMenu(b *strings.Builder, m *Model) {
 	b.WriteString(m.fitMenu(ctx, heading, items, cur, trailing))
 }
 
-// fitMenu lays out a menu in the pane's rows. The selected row is always
-// drawn: the context lines give way first, then the trailing lines, the
-// heading and the "more" markers.
+// fitMenu lays out a menu in the pane's rows. Choices come first, so the
+// selected one is always drawn and a taller pane never shows fewer; the
+// spare rows go to the heading, the trailing lines, then the context lines.
 func (m *Model) fitMenu(ctx []string, heading string, items []string, cur int, trailing []string) string {
 	n := len(items)
-	if rows := m.rows; rows > 0 && len(ctx)+1+n+len(trailing) > rows {
-		// Three choices, with the markers when there are more, come before
-		// any other line.
-		want := n
-		if n > 3 {
-			want = 3 + 2
-		}
-		if len(ctx)+1+len(trailing)+want > rows {
-			ctx = nil
-		}
-		for len(trailing) > 0 && 1+len(trailing)+want > rows {
-			trailing = trailing[:len(trailing)-1]
-		}
-		if 1+want > rows {
+	if rows := m.rows; rows > 0 {
+		spare := rows - min(n, rows)
+		if spare < 1 {
 			heading = ""
+		} else {
+			spare--
+		}
+		trailing = trailing[:min(len(trailing), spare)]
+		spare -= len(trailing)
+		if len(ctx) > spare {
+			ctx = nil
 		}
 	}
 	var lines []string
@@ -354,45 +350,29 @@ func (m *Model) fitMenu(ctx []string, heading string, items []string, cur int, t
 	if heading != "" {
 		lines = append(lines, heading)
 	}
-	budget := 0
-	if m.rows > 0 {
-		budget = max(1, m.rows-len(lines)-len(trailing))
-	}
-	start, end, markers := m.menuWindow(n, cur, budget)
-	muted := m.theme.Muted
-	if markers && start > 0 {
-		lines = append(lines, muted.Render(fmt.Sprintf("  ↑ %d more", start)))
-	}
+	start, end := m.menuWindow(n, cur, m.rows)
 	lines = append(lines, items[start:end]...)
-	if markers && end < n {
-		lines = append(lines, muted.Render(fmt.Sprintf("  ↓ %d more", n-end)))
-	}
 	lines = append(lines, trailing...)
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// menuWindow returns the slice of n menu rows to draw in rows lines and
-// whether the "more" markers fit beside them. The cursor row is always in
-// the slice; rows <= 0 means the pane height is unknown and every row is
-// drawn.
-func (m *Model) menuWindow(n, cur, rows int) (start, end int, markers bool) {
+// menuWindow returns the slice of n menu rows to draw in rows lines, always
+// holding the cursor row; rows <= 0 means the pane height is unknown and
+// every row is drawn.
+func (m *Model) menuWindow(n, cur, rows int) (start, end int) {
 	if rows <= 0 || n <= rows {
 		m.menuTop = 0
-		return 0, n, false
+		return 0, n
 	}
-	items := rows
-	if rows >= 5 {
-		items, markers = rows-2, true
-	}
-	top := min(max(m.menuTop, 0), n-items)
+	top := min(max(m.menuTop, 0), n-rows)
 	if cur < top {
 		top = cur
 	}
-	if cur >= top+items {
-		top = cur - items + 1
+	if cur >= top+rows {
+		top = cur - rows + 1
 	}
 	m.menuTop = top
-	return top, top + items, markers
+	return top, top + rows
 }
 
 func joinActions(as []core.Action) string {
