@@ -54,6 +54,7 @@ func TestFrameFillsTheWholeWindow(t *testing.T) {
 	}
 }
 
+// Below 60×12 every screen gives way to the resize notice, which takes only the quit keys.
 func TestTerminalSizeFloor(t *testing.T) {
 	for _, state := range []struct {
 		name, marker string
