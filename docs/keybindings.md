@@ -15,7 +15,7 @@ Press `?` in micko for the same list on screen. Keys are case-sensitive:
 | Logs | `f` follow, `G` newest, `space` pause, `c` container, `/` search, `n`/`N` matches, `&` only matching, `w` wrap, `L` labels, `ctrl+t` server timestamps, `\|` pipe |
 | Actions | `↑`/`↓` or `j`/`k` choose, `enter` select; quick-keys: `r` resume, `z` suspend, `R` retry, `b` resubmit, `s` stop, `t` terminate, `d` delete; `D` finishes a delete |
 | Profile picker | type to filter, `enter` connect, `+ new profile` row opens setup; in setup `enter` choose, `esc` back a step, `t` trust a self-signed certificate, `c` give a CA file |
-| Anywhere | `:` palette, `P` profile, `F`/`ctrl+f` full screen, `y` copy, `o` open in Argo UI, `?` help, `esc` back, `q` quit outside text entry, `ctrl+c` quit |
+| Anywhere | `:` palette, `P` profile, `F`/`ctrl+f` full screen, `y` copy, `o` open in Argo UI, `?` help (`j`/`k` scroll it), `esc` back, `q` quit outside text entry, `ctrl+c` quit |
 
 ## Palette commands
 

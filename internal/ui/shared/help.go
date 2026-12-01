@@ -12,6 +12,9 @@ type HelpOverlay struct {
 	theme Theme
 	// mascot signs the overlay with the mascot's wordmark when there is room.
 	mascot bool
+	// top is the first line shown when the overlay is taller than its box;
+	// rows is the box height of the last render, which bounds it.
+	top, rows int
 }
 
 // SetTheme replaces the style set the overlay is drawn in. The zero theme
@@ -25,10 +28,27 @@ func (h *HelpOverlay) SetMascot(on bool) { h.mascot = on }
 func (h *HelpOverlay) IsOpen() bool { return h.open }
 
 // Toggle opens a closed overlay and closes an open one (the `?` key).
-func (h *HelpOverlay) Toggle() { h.open = !h.open }
+func (h *HelpOverlay) Toggle() { h.open, h.top = !h.open, 0 }
 
 // Open shows the overlay whatever its state (the palette's help command).
-func (h *HelpOverlay) Open() { h.open = true }
+func (h *HelpOverlay) Open() {
+	if !h.open {
+		h.open, h.top = true, 0
+	}
+}
+
+// Scroll moves the shown lines by delta, within the overlay.
+func (h *HelpOverlay) Scroll(delta int) { h.top = h.clampTop(h.top + delta) }
+
+// Scrolls reports whether the last render left lines out of the box.
+func (h *HelpOverlay) Scrolls() bool { return h.rows > 0 && len(helpLines()) > h.rows }
+
+func (h *HelpOverlay) clampTop(top int) int {
+	if h.rows <= 0 {
+		return 0
+	}
+	return min(max(top, 0), max(0, len(helpLines())-h.rows))
+}
 
 // Close hides the overlay (Esc, or `q` within the dialog).
 func (h *HelpOverlay) Close() { h.open = false }
@@ -117,15 +137,19 @@ func (h *HelpOverlay) View(width, height int) string {
 		return ""
 	}
 	lines := helpLines()
+	h.rows = height
+	h.top = h.clampTop(h.top)
+	first := 0
 	if height > 0 && len(lines) > height {
-		lines = lines[:height]
+		first = h.top
+		lines = lines[first : first+height]
 	}
 	styled := make([]string, len(lines))
 	for i, l := range lines {
 		if width > 0 {
 			l = ansi.Truncate(l, width, "…")
 		}
-		styled[i] = h.styleLine(i, l)
+		styled[i] = h.styleLine(first+i, l)
 	}
 	return strings.Join(append(styled, h.wordmark(width, height-len(lines))...), "\n")
 }

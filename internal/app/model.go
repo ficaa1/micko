@@ -559,8 +559,22 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The help overlay owns every remaining key; q closes it.
 		if m.help.IsOpen() {
-			if gk.Help.Matches(key) || gk.Back.Matches(key) || gk.Quit.Matches(key) {
+			nav := shared.Keys.Nav
+			switch {
+			case gk.Help.Matches(key) || gk.Back.Matches(key) || gk.Quit.Matches(key):
 				m.help.Close()
+			case nav.Down.Matches(key):
+				m.help.Scroll(1)
+			case nav.Up.Matches(key):
+				m.help.Scroll(-1)
+			case nav.PageDown.Matches(key):
+				m.help.Scroll(m.height / 2)
+			case nav.PageUp.Matches(key):
+				m.help.Scroll(-m.height / 2)
+			case nav.Top.Matches(key):
+				m.help.Scroll(-1 << 20)
+			case nav.Bottom.Matches(key):
+				m.help.Scroll(1 << 20)
 			}
 			return m, nil
 		}
@@ -937,8 +951,11 @@ func (m *Root) View() tea.View {
 	if m.help.IsOpen() {
 		f.Title = "Help"
 		f.Route = "help"
-		f.Help = "esc close"
 		f.Body = splitLines(m.help.View(f.BodyWidth(), f.BodyHeight()))
+		f.Help = "esc close"
+		if m.help.Scrolls() {
+			f.Help = "j/k scroll  esc close"
+		}
 		return m.finishView(f)
 	}
 
