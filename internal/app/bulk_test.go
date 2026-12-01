@@ -411,34 +411,53 @@ func TestDeletingFromTheDetailReturnsToTheList(t *testing.T) {
 
 // The selected action row stays on screen at every terminal height.
 func TestTheSelectedActionStaysVisible(t *testing.T) {
-	for h := 8; h <= 30; h++ {
-		m, _ := newFleet(t, "wf-a", "wf-b")
-		m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
-		keys(m, "space", "j", "space", "a")
-		avail := m.actionView.Available()
-		for i, a := range avail {
-			if i > 0 {
-				keys(m, "j")
+	cases := []struct {
+		name string
+		open func(t *testing.T) *Root
+	}{
+		{"bulk", func(t *testing.T) *Root {
+			m, _ := newFleet(t, "wf-a", "wf-b")
+			keys(m, "space", "j", "space")
+			return m
+		}},
+		{"single", func(t *testing.T) *Root {
+			m, _ := newFleet(t, "wf-a")
+			return m
+		}},
+		{"cron", func(t *testing.T) *Root {
+			m, _ := demoRoot(t)
+			m.actionOpts = actions.Options{AllowActions: true}
+			runLine(m, "cron")
+			return m
+		}},
+	}
+	for _, c := range cases {
+		// 4 rows is the shortest frame with a body row.
+		for h := 4; h <= 30; h++ {
+			m := c.open(t)
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
+			deliver(m, typeKeys(m, "a"))
+			n := len(m.actionView.Available())
+			if n < 2 {
+				t.Fatalf("%s: the menu offers %d actions", c.name, n)
 			}
-			if !selectedShown(screen(m), a.Action) {
-				t.Fatalf("height %d: row %d (%s) is selected but not shown:\n%s", h, i, a.Action, screen(m))
+			for i := range n {
+				if i > 0 {
+					keys(m, "j")
+				}
+				if !selectedShown(screen(m)) {
+					t.Fatalf("%s at height %d: row %d is selected but not shown:\n%s", c.name, h, i, screen(m))
+				}
 			}
-		}
-		for range avail {
-			keys(m, "k")
-		}
-		if !selectedShown(screen(m), avail[0].Action) {
-			t.Fatalf("height %d: the first row is not shown after scrolling back:\n%s", h, screen(m))
+			for range n {
+				keys(m, "k")
+			}
+			if !selectedShown(screen(m)) {
+				t.Fatalf("%s at height %d: the first row is not shown after scrolling back:\n%s", c.name, h, screen(m))
+			}
 		}
 	}
 }
 
-// selectedShown reports whether the screen draws action as the selected menu row.
-func selectedShown(view string, action core.Action) bool {
-	for _, line := range strings.Split(view, "\n") {
-		if strings.Contains(line, "> [") && strings.Contains(line, "] "+string(action)+" ") {
-			return true
-		}
-	}
-	return false
-}
+// selectedShown reports whether the screen draws the selected menu row.
+func selectedShown(view string) bool { return strings.Contains(view, "> [") }

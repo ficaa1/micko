@@ -295,67 +295,90 @@ func renderMenu(b *strings.Builder, m *Model) {
 	t := m.theme
 	avail := m.Available()
 	cur := m.clampedMenuCursor(len(avail))
-	un := m.Unavailable()
-	trailing := 1
-	if len(un) > 0 {
-		trailing++
-	}
-	// In a pane too short for the context lines and a few rows, the rows win:
-	// the border already names the action, and a selection must be seen.
-	if m.rows > 0 && strings.Count(b.String(), "\n")+1+min(len(avail), 3)+trailing > m.rows {
-		b.Reset()
-	}
-	if m.bulk {
-		b.WriteString("choose an action (each is confirmed before anything is sent):\n")
-	} else {
-		b.WriteString("choose action (all require confirmation):\n")
-	}
-	budget := 0
-	if m.rows > 0 {
-		budget = max(1, m.rows-strings.Count(b.String(), "\n")-trailing)
-	}
-	start, end := m.menuWindow(len(avail), cur, budget)
-	if start > 0 {
-		b.WriteString(t.Muted.Render(fmt.Sprintf("  ↑ %d more", start)) + "\n")
-	}
-	for i := start; i < end; i++ {
-		a := avail[i]
+	items := make([]string, len(avail))
+	for i, a := range avail {
 		mark := "  "
 		if i == cur {
 			mark = "> "
 		}
 		if m.bulk {
-			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets))) + "\n")
+			items[i] = keys(t, fmt.Sprintf("%s[%s] %-10s applies to %d of %d", mark, menuKey(a.Action), a.Action, a.Applies, len(m.targets)))
 		} else {
-			b.WriteString(keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action)) + "\n")
+			items[i] = keys(t, fmt.Sprintf("%s[%s] %s", mark, menuKey(a.Action), a.Action))
 		}
 	}
-	if end < len(avail) {
-		b.WriteString(t.Muted.Render(fmt.Sprintf("  ↓ %d more", len(avail)-end)) + "\n")
-	}
+	esc := keys(t, "  [esc] cancel")
+	var trailing []string
+	heading := "choose action (all require confirmation):"
 	if m.bulk {
-		if len(un) > 0 {
-			b.WriteString(t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)) + "\n")
+		heading = "choose an action (each is confirmed before anything is sent):"
+		if un := m.Unavailable(); len(un) > 0 {
+			trailing = append(trailing, t.Muted.Render("not applicable to any marked workflow: "+joinActions(un)))
 		}
-		b.WriteString(keys(t, "  [esc] cancel") + "\n")
-		return
+		trailing = append(trailing, esc)
+	} else {
+		trailing = append(trailing, esc)
+		if un := m.Unavailable(); len(un) > 0 {
+			trailing = append(trailing, t.Muted.Render("not offered in this phase: "+joinActions(un)))
+		}
 	}
-	b.WriteString(keys(t, "  [esc] cancel") + "\n")
-	if len(un) > 0 {
-		b.WriteString(t.Muted.Render("not offered in this phase: "+joinActions(un)) + "\n")
-	}
+	ctx := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	b.Reset()
+	b.WriteString(m.fitMenu(ctx, heading, items, cur, trailing))
 }
 
-// menuWindow returns the slice of n menu rows to draw in rows lines,
-// counting the "more" markers, so the cursor row is always among them.
-// rows <= 0 means the pane height is unknown and every row is drawn.
-func (m *Model) menuWindow(n, cur, rows int) (start, end int) {
+// fitMenu lays out a menu in the pane's rows. The selected row is always
+// drawn: the context lines give way first, then the trailing lines, the
+// heading and the "more" markers.
+func (m *Model) fitMenu(ctx []string, heading string, items []string, cur int, trailing []string) string {
+	n := len(items)
+	if rows := m.rows; rows > 0 && len(ctx)+1+n+len(trailing) > rows {
+		want := min(n, 3)
+		if len(ctx)+1+len(trailing)+want > rows {
+			ctx = nil
+		}
+		for len(trailing) > 0 && 1+len(trailing)+want > rows {
+			trailing = trailing[:len(trailing)-1]
+		}
+		if 1+want > rows {
+			heading = ""
+		}
+	}
+	var lines []string
+	lines = append(lines, ctx...)
+	if heading != "" {
+		lines = append(lines, heading)
+	}
+	budget := 0
+	if m.rows > 0 {
+		budget = max(1, m.rows-len(lines)-len(trailing))
+	}
+	start, end, markers := m.menuWindow(n, cur, budget)
+	muted := m.theme.Muted
+	if markers && start > 0 {
+		lines = append(lines, muted.Render(fmt.Sprintf("  ↑ %d more", start)))
+	}
+	lines = append(lines, items[start:end]...)
+	if markers && end < n {
+		lines = append(lines, muted.Render(fmt.Sprintf("  ↓ %d more", n-end)))
+	}
+	lines = append(lines, trailing...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// menuWindow returns the slice of n menu rows to draw in rows lines and
+// whether the "more" markers fit beside them. The cursor row is always in
+// the slice; rows <= 0 means the pane height is unknown and every row is
+// drawn.
+func (m *Model) menuWindow(n, cur, rows int) (start, end int, markers bool) {
 	if rows <= 0 || n <= rows {
 		m.menuTop = 0
-		return 0, n
+		return 0, n, false
 	}
-	// Both markers may show; one item row is the least that is useful.
-	items := max(1, rows-2)
+	items := rows
+	if rows >= 3 {
+		items, markers = rows-2, true
+	}
 	top := min(max(m.menuTop, 0), n-items)
 	if cur < top {
 		top = cur
@@ -364,7 +387,7 @@ func (m *Model) menuWindow(n, cur, rows int) (start, end int) {
 		top = cur - items + 1
 	}
 	m.menuTop = top
-	return top, top + items
+	return top, top + items, markers
 }
 
 func joinActions(as []core.Action) string {
