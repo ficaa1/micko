@@ -333,7 +333,12 @@ func renderMenu(b *strings.Builder, m *Model) {
 func (m *Model) fitMenu(ctx []string, heading string, items []string, cur int, trailing []string) string {
 	n := len(items)
 	if rows := m.rows; rows > 0 && len(ctx)+1+n+len(trailing) > rows {
-		want := min(n, 3)
+		// Three choices, with the markers when there are more, come before
+		// any other line.
+		want := n
+		if n > 3 {
+			want = 3 + 2
+		}
 		if len(ctx)+1+len(trailing)+want > rows {
 			ctx = nil
 		}
@@ -376,7 +381,7 @@ func (m *Model) menuWindow(n, cur, rows int) (start, end int, markers bool) {
 		return 0, n, false
 	}
 	items := rows
-	if rows >= 3 {
+	if rows >= 5 {
 		items, markers = rows-2, true
 	}
 	top := min(max(m.menuTop, 0), n-items)

@@ -108,7 +108,8 @@ type Model struct {
 	menuCursor  int
 	// menuTop is the first menu row drawn when the pane is too short for all.
 	menuTop int
-	// rows is the pane's body height; zero means unknown.
+	// rows is the pane's body height; zero means unknown and a negative
+	// count means the terminal has no room for the pane at all.
 	rows     int
 	editBuf  string
 	memoized bool
@@ -462,6 +463,9 @@ func (m *Model) Hints() string {
 	ak := shared.Keys.Actions
 	gk := shared.Keys.Global
 	nk := shared.Keys.Nav
+	if m.rows < 0 {
+		return "terminal too short  esc cancel"
+	}
 	switch m.state {
 	case StateMenu:
 		return shared.FooterHints(
@@ -502,7 +506,7 @@ func (m *Model) Hints() string {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok && (m.rows >= 0 || shared.Keys.Global.Back.Matches(key.String())) {
 		switch m.state {
 		case StateMenu:
 			m.updateMenu(key)
@@ -793,7 +797,8 @@ func (m *Model) View() tea.View {
 // SetTheme replaces the style set the pane is drawn in.
 func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 
-// SetRows sets the pane's body height, which bounds the menu.
+// SetRows sets the pane's body height, which bounds the menu. Below zero,
+// nothing of the pane is visible, so only esc is taken.
 func (m *Model) SetRows(n int) { m.rows = n }
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }

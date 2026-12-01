@@ -432,32 +432,62 @@ func TestTheSelectedActionStaysVisible(t *testing.T) {
 		}},
 	}
 	for _, c := range cases {
-		// 4 rows is the shortest frame with a body row.
-		for h := 4; h <= 30; h++ {
+		shownBefore := 0
+		for h := 3; h <= 30; h++ {
 			m := c.open(t)
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: h})
 			deliver(m, typeKeys(m, "a"))
-			n := len(m.actionView.Available())
-			if n < 2 {
-				t.Fatalf("%s: the menu offers %d actions", c.name, n)
+			avail := m.actionView.Available()
+			if len(avail) < 2 {
+				t.Fatalf("%s: the menu offers %d actions", c.name, len(avail))
 			}
-			for i := range n {
+			shown := 0
+			for _, a := range avail {
+				if strings.Contains(screen(m), "] "+menuLabel(a.Action)) {
+					shown++
+				}
+			}
+			if shown < shownBefore {
+				t.Fatalf("%s: %d choices at height %d, %d one row shorter:\n%s", c.name, shown, h, shownBefore, screen(m))
+			}
+			shownBefore = shown
+			if shown == 0 {
+				keys(m, "j", "enter", "d")
+				if m.actionView.State() != actions.StateMenu {
+					t.Fatalf("%s at height %d: a key acted on a menu with no visible row", c.name, h)
+				}
+				continue
+			}
+			for i, a := range avail {
 				if i > 0 {
 					keys(m, "j")
 				}
-				if !selectedShown(screen(m)) {
-					t.Fatalf("%s at height %d: row %d is selected but not shown:\n%s", c.name, h, i, screen(m))
+				if got := selectedLine(screen(m)); !strings.Contains(got, "] "+menuLabel(a.Action)) {
+					t.Fatalf("%s at height %d: %s is selected, the screen shows %q:\n%s", c.name, h, a.Action, got, screen(m))
 				}
 			}
-			for range n {
-				keys(m, "k")
-			}
-			if !selectedShown(screen(m)) {
-				t.Fatalf("%s at height %d: the first row is not shown after scrolling back:\n%s", c.name, h, screen(m))
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: h + 1})
+			if got := selectedLine(screen(m)); !strings.Contains(got, "] "+menuLabel(avail[len(avail)-1].Action)) {
+				t.Fatalf("%s: growing from height %d hid the selection:\n%s", c.name, h, screen(m))
 			}
 		}
 	}
 }
 
-// selectedShown reports whether the screen draws the selected menu row.
-func selectedShown(view string) bool { return strings.Contains(view, "> [") }
+// menuLabel is how the menu names action; a cron workflow's submit reads "run now".
+func menuLabel(a core.Action) string {
+	if a == core.ActionSubmit {
+		return "run now"
+	}
+	return string(a)
+}
+
+// selectedLine is the screen line drawing the selected menu row, or "".
+func selectedLine(view string) string {
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, "> [") {
+			return l
+		}
+	}
+	return ""
+}

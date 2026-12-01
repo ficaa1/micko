@@ -98,13 +98,20 @@ func (f Frame) BodyHeight() int {
 	if f.Height <= 0 {
 		return 0
 	}
-	chrome := bandRows + f.titleRows() + f.perchRows() + f.floorRows()
-	if n := f.Height - chrome; n > 0 {
+	if n := f.Height - f.chromeRows(); n > 0 {
 		return n
 	}
 	// Never zero: a frame this short is unusable anyway, and one content
 	// line is more honest than an empty pane.
 	return 1
+}
+
+// BodyShown reports whether the terminal has room for a body row below the
+// chrome. An unknown height counts as room.
+func (f Frame) BodyShown() bool { return f.Height <= 0 || f.Height > f.chromeRows() }
+
+func (f Frame) chromeRows() int {
+	return bandRows + f.titleRows() + f.perchRows() + f.floorRows()
 }
 
 // Render composes the frame into terminal text.

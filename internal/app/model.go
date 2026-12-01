@@ -921,9 +921,13 @@ func (m *Root) View() tea.View {
 			f.Title = "Bulk action"
 		}
 		f.Route = "action"
+		rows := f.BodyHeight()
+		if !f.BodyShown() {
+			rows = -1
+		}
+		m.actionView.SetRows(rows)
 		f.Hints = m.actionView.Hints()
 		f.Help = ""
-		m.actionView.SetRows(f.BodyHeight())
 		f.Body = splitLines(m.actionView.View().Content)
 		return m.finishView(f)
 	}
