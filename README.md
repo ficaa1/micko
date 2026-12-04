@@ -14,12 +14,12 @@ A keyboard-first terminal UI for [Argo Workflows](https://argoproj.github.io/wor
 
 ## Features
 
-- **Workflow list** with phase, progress and failure reason, filtered by a small query language that searches parameters too (`phase=failed param:env=prod`), with completion and history
+- **Workflow list** with phase, progress and failure messages. Filters support completion and history. Use a query like `phase=failed param:env=prod` to match workflow fields and parameters.
 - **Timeline** of each run as a Gantt chart, with the critical path marked
-- **Explain**: why a run failed, in plain words, from what the workflow records, quoting the failing pods' logs and the Kubernetes warnings
-- **Node tree** that reads like the pipeline: retries, DAG dependencies, exit handlers
-- **Logs** labelled by step, with search, filtering and piping; **live Kubernetes events**
-- **Actions**, each confirmed: resume, suspend, retry, stop, terminate and delete, one run or many; resubmit a run, submit a template or run a cron workflow now, with parameters you edit; suspend or resume a cron workflow
+- **Explain** builds a local failure report from workflow data, pod logs and Kubernetes events.
+- **Node tree** with retry attempts grouped under their Retry node and DAG tasks listed in dependency order. The exit handler has a separate tree.
+- **Logs** are labelled by step and support search, filtering and piping. The **Events** view streams Kubernetes events.
+- **Actions** require confirmation. Resume, suspend, retry, stop, terminate or delete a selected run or a group of marked runs. You can override parameters when resubmitting a run, submitting a template or starting a CronWorkflow immediately. You can also suspend or resume a CronWorkflow schedule.
 - **Notifications**: `W` watches runs and tells you when their phase changes, by desktop banner, terminal bell, terminal notification or sound
 - **Cron workflows, templates and the archive**, with next-run times computed locally
 - **Profiles** per cluster, set up in the app, with managed `kubectl port-forward`
@@ -100,8 +100,8 @@ Argo Server runs with `--auth-mode=server` it needs no token: use
 `authMode: server` and omit both token sources. Plain `http` is only allowed
 to loopback addresses.
 
-No cluster at hand? `micko --demo` runs on synthetic data, with no
-credentials and no writes. The same demo runs in a browser at
+Run `micko --demo` to browse synthetic workflows offline in read-only mode.
+The same demo runs in a browser at
 <https://www.filipbiljic.com/micko/demo/>.
 
 ## Compatibility

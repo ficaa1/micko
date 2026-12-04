@@ -95,8 +95,8 @@
     go._scheduledTimeouts.forEach(clearTimeout);
     go._scheduledTimeouts.clear();
     globalThis.mickoTerminal = null;
-    status.textContent = 'micko quit. Start it again whenever you like.';
-    start.textContent = '▶ run it again';
+    status.textContent = 'The demo ended.';
+    start.textContent = '▶ restart demo';
     start.disabled = false;
     gate.hidden = false;
   }
