@@ -152,10 +152,10 @@ folds, `i` opens the same info panel and
 
 ### Explain
 
-`X` says why the workflow ended the way it did, as findings built from what
-it records and nothing else: no network service, no model, the same answer
-every time. Each finding is a card with a severity (`✗ ERROR`, `▲ WARNING`,
-`◇ INFO`), a headline, the evidence and a next step.
+Press `X` to open the report. micko applies local rules to workflow data,
+pod logs and Kubernetes events. Each finding has a card with a severity
+(`✗ ERROR`, `▲ WARNING` or `◇ INFO`), a headline and the evidence. The card
+includes a next step when the rule suggests one.
 
 The rules find the node that failed first, not the groups that failed because
 of it; the attempts of an exhausted retry and whether they failed the same
@@ -346,8 +346,8 @@ skins set their own: `catppuccin-mocha`, `catppuccin-latte`, `gruvbox-dark`,
 `auto` picks `catppuccin-mocha` or `catppuccin-latte` from your terminal's
 background.
 
-Set `skin:` at the top of the config or per profile, to tell clusters apart
-at a glance; `--skin NAME` overrides both and works with `--demo`.
+Set `skin:` globally or per profile to distinguish clusters by colour.
+`--skin NAME` overrides both settings and works with `--demo`.
 `NO_COLOR` turns every skin into plain text, and colour never carries meaning
 on its own.
 
