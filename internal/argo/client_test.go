@@ -95,7 +95,7 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 			method: http.MethodGet, path: "/argo/api/v1/workflows/ns-a/wf/log",
 			query: url.Values{
 				"podName": {""}, "logOptions.container": {"main"}, "logOptions.follow": {"true"},
-				"logOptions.sinceTime": {"2026-09-07T10:00:03Z"}, "logOptions.tailLines": {"50"}, "logOptions.timestamps": {"true"},
+				"logOptions.sinceTime.seconds": {"1788775203"}, "logOptions.tailLines": {"50"}, "logOptions.timestamps": {"true"},
 			},
 			wantAuth: "Bearer " + testToken, wantUA: "micko/9.9.9",
 		},

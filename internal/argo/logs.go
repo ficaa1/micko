@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,7 +85,8 @@ func (c *Client) StreamLogs(ctx context.Context, req core.LogRequest, cb func(co
 	}
 	query.Set("logOptions.timestamps", "true")
 	if !req.SinceTime.IsZero() {
-		query.Set("logOptions.sinceTime", req.SinceTime.UTC().Format(time.RFC3339))
+		// Argo's gateway takes the Time message's fields; Kubernetes honours whole seconds.
+		query.Set("logOptions.sinceTime.seconds", strconv.FormatInt(req.SinceTime.Unix(), 10))
 	}
 	httpReq, err := c.newRequest(ctx, path, query)
 	if err != nil {
