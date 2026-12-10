@@ -42,6 +42,26 @@ type kindState struct {
 	loading    bool
 	lastErr    *core.APIError
 	staleSince time.Time
+	polledAt   time.Time
+}
+
+// kindMinPollInterval spaces background refreshes of slow-changing kinds so
+// templates and archives are not re-downloaded every 5 seconds.
+func kindMinPollInterval(r Route) time.Duration {
+	if r == RouteCron {
+		return 15 * time.Second
+	}
+	return 30 * time.Second
+}
+
+// kindPollDue reports whether route r's kind snapshot is old enough to refresh.
+func (m *Root) kindPollDue(r Route) bool {
+	st := m.kindStates[r]
+	if st == nil || st.polledAt.IsZero() || st.lastErr != nil {
+		return true
+	}
+	interval := max(m.deps.interval, kindMinPollInterval(r))
+	return m.deps.clock.Now().Sub(st.polledAt) >= interval
 }
 
 // kindLoadedMsg carries one kind collection; items is the kind's own slice
@@ -87,16 +107,20 @@ func (m *Root) kind(r Route) *kindDef {
 func kindPurpose(r Route) string { return "kind:" + r.String() }
 
 // showKind makes a kind's route active, ends any drill-down and starts a
-// collection unless one is running.
+// collection unless one is running or the cached snapshot is still fresh.
 func (m *Root) showKind(r Route, label string) tea.Cmd {
 	m.leaveDetailAndLogs()
 	m.endDrill()
 	m.route = r
 	m.flash = label
+	def := m.kind(r)
 	if st := m.kindStates[r]; st == nil || !st.loading {
+		if def != nil && def.pane.Len() > 0 && st != nil && st.lastErr == nil && !m.kindPollDue(r) {
+			return m.armTick()
+		}
 		cmd := m.startKindFetch(r)
 		// Only an empty pane waits on the fetch, so only it is timed.
-		if def := m.kind(r); def != nil && def.pane.Len() == 0 {
+		if def != nil && def.pane.Len() == 0 {
 			m.beginSpan(r.String()+"_open", kindPurpose(r))
 		}
 		return cmd
@@ -137,6 +161,7 @@ func (m *Root) startKindFetch(r Route) tea.Cmd {
 	id := m.ids.newID()
 	m.setInflight(purpose, id, cancel)
 	st.loading = true
+	st.polledAt = m.deps.clock.Now()
 	if def.pane.Len() == 0 && st.lastErr == nil {
 		def.pane.SetStatus(kindlist.StatusLoading, "", 0)
 	}

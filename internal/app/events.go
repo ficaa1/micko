@@ -157,7 +157,7 @@ func (m *Root) startEventStream(i int) tea.Cmd {
 	case eventStreamWorkflow:
 		req.FieldSelector = "involvedObject.kind=Workflow,involvedObject.name=" + ref.Name
 	default:
-		req.FieldSelector = "involvedObject.kind=Pod"
+		req.FieldSelector = m.podEventFieldSelector(ref)
 	}
 	watcher := m.deps.eventWatcher
 	ch := make(chan any, eventQueueCap)
@@ -342,4 +342,28 @@ func (m *Root) reportEvents() {
 	default:
 		m.detailView.SetEventsStatus("live", false)
 	}
+}
+
+// podEventFieldSelector narrows the pod event stream to a single pod name when
+// the loaded workflow is finished and ran exactly one pod.
+func (m *Root) podEventFieldSelector(ref core.Ref) string {
+	wf := m.detailState.workflow
+	if wf.Summary.Ref != ref || !wf.NodesAvailable || !core.FinishedPhase(wf.Summary.Phase) {
+		return "involvedObject.kind=Pod"
+	}
+	pod := ""
+	for _, n := range wf.Nodes {
+		if n.PodName == "" {
+			continue
+		}
+		if pod == "" {
+			pod = n.PodName
+		} else if pod != n.PodName {
+			return "involvedObject.kind=Pod"
+		}
+	}
+	if pod == "" {
+		return "involvedObject.kind=Pod"
+	}
+	return "involvedObject.kind=Pod,involvedObject.name=" + pod
 }

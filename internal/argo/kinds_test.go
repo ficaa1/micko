@@ -14,7 +14,7 @@ import (
 // fields merged.
 func TestListCronWorkflows(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/cron-workflows/team-a" || r.URL.Query().Get("listOptions.limit") != "100" {
+		if r.URL.Path != "/api/v1/cron-workflows/team-a" || r.URL.Query().Get("listOptions.limit") != "500" {
 			t.Errorf("request = %s", r.URL)
 		}
 		_, _ = io.WriteString(w, `{"metadata": {}, "items": [{
@@ -94,7 +94,7 @@ func TestListCronWorkflows(t *testing.T) {
 // argument form, and each template's type from the field that defines it.
 func TestListWorkflowTemplates(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/workflow-templates/ci" || r.URL.Query().Get("listOptions.limit") != "100" {
+		if r.URL.Path != "/api/v1/workflow-templates/ci" || r.URL.Query().Get("listOptions.limit") != "500" {
 			t.Errorf("request = %s", r.URL)
 		}
 		_, _ = io.WriteString(w, `{"metadata": {}, "items": [{

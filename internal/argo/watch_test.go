@@ -77,7 +77,7 @@ func TestWatchDecodesTheStream(t *testing.T) {
 			if want := "ADDED NewPhase 11|MODIFIED Running 12|BOOKMARK  13"; strings.Join(got, "|") != want {
 				t.Errorf("events = %q, want %q", strings.Join(got, "|"), want)
 			}
-			if req.Path != "/api/v1/workflow-events/ns" || req.Query().Get("listOptions.labelSelector") != "x=y" || req.Query().Get("listOptions.resourceVersion") != "10" {
+			if req.Path != "/api/v1/workflow-events/ns" || req.Query().Get("listOptions.labelSelector") != "x=y" || req.Query().Get("listOptions.resourceVersion") != "10" || req.Query().Get("fields") != watchFields {
 				t.Errorf("request = %s", req.String())
 			}
 		})

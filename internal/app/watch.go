@@ -144,6 +144,7 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 	var notice tea.Cmd
 	switch e.Type {
 	case core.WatchDeleted:
+		m.detailCache.deleteUID(e.Summary.Ref.UID)
 		notice = m.unwatchGone(e.Summary.Ref)
 		if found >= 0 {
 			m.listState.items = append(m.listState.items[:found], m.listState.items[found+1:]...)
@@ -166,6 +167,10 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 	}
 	m.listView.SetItems(m.listState.items, m.deps.clock.Now())
 	if m.selection.UID != "" && m.selection.UID == e.Summary.Ref.UID && m.route == RouteDetail {
+		if m.detailState.loading {
+			m.detailState.dirty = true
+			return notice
+		}
 		return tea.Batch(notice, m.startDetailFetch())
 	}
 	return notice

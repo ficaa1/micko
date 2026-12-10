@@ -32,11 +32,16 @@ type watchErrorObject struct {
 	Reason  string `json:"reason"`
 }
 
+// watchFields strips heavy template definitions from workflow watch events
+// while keeping metadata, spec.suspend, arguments, and status.nodes.
+const watchFields = "-result.object.spec.templates,-result.object.status.storedTemplates,-result.object.status.storedWorkflowTemplateSpec"
+
 // Watch implements the Argo workflow-events stream. It emits accepted events
 // serially and never retries, reconnects, or relists.
 func (c *Client) Watch(ctx context.Context, req core.WatchRequest, cb func(core.WatchEvent) error) error {
 	path := "/api/v1/workflow-events/" + url.PathEscape(req.Namespace)
 	query := url.Values{}
+	query.Set("fields", watchFields)
 	if req.ResourceVersion != "" {
 		query.Set("listOptions.resourceVersion", req.ResourceVersion)
 	}

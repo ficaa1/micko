@@ -7,6 +7,12 @@
 - In the command palette, `enter` runs the highlighted command or uses
   the highlighted namespace or profile. With no name typed or chosen
   with the arrows, `ns` and `profile` open their pickers.
+- Faster networking over `kubectl port-forward`: HTTP/2 multiplexing and larger
+  connection pools for unary requests, single-pass gate scans skipped when no
+  workflows are running, larger list page sizes, field projections on watch,
+  action preflight/read-back, watched workflows and log labels, an in-memory
+  workflow detail cache, coalesced watch-triggered detail fetches, fewer
+  redundant list/kind/namespace refetches, and single-pod event stream filtering.
 
 ## 0.9.1
 

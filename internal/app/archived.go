@@ -16,7 +16,7 @@ import (
 // archivePageSize and archiveCap bound one collection of the archive: the
 // list reads the newest pages only and says so.
 const (
-	archivePageSize = 100
+	archivePageSize = 300
 	archiveCap      = 300
 )
 
@@ -75,7 +75,7 @@ func (m *Root) newArchivedKind() *kindDef {
 func (m *Root) showArchived() tea.Cmd { return m.showKind(RouteArchived, "archived workflows") }
 
 // openArchived opens an archived run in the detail route; esc returns to the
-// archive list.
+// archive list. Archived runs are immutable, so cached entries open directly.
 func (m *Root) openArchived(ref core.Ref) tea.Cmd {
 	if m.route == RouteDetail && m.selection == ref && m.detailState.archived {
 		return nil
@@ -84,8 +84,13 @@ func (m *Root) openArchived(ref core.Ref) tea.Cmd {
 	m.selection = ref
 	m.selGen++
 	m.route = RouteDetail
-	m.detailState = detailState{ref: ref, loading: true, archived: true}
 	m.detailView.SetArchived(true)
+	if cached, ok := m.detailCache.get(ref); ok {
+		m.detailState = detailState{ref: ref, workflow: cached, archived: true}
+		m.detailView.SetWorkflow(cached, m.deps.clock.Now())
+		return m.syncSections()
+	}
+	m.detailState = detailState{ref: ref, loading: true, archived: true}
 	m.detailView.SetLoading()
 	return m.startDetailFetch()
 }

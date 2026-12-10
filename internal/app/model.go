@@ -168,8 +168,14 @@ type Root struct {
 	nsView *namespaces.Model
 	nsSeed []string
 	// nsDiscovered is the server's last answer to the namespace list, kept
-	// for the palette's `ns` completion. Nil means it has not been asked.
-	nsDiscovered []string
+	// for the picker and the palette's `ns` completion.
+	nsDiscovered     []string
+	nsDiscoveredNote string
+	nsDiscoveredAt   time.Time
+
+	// detailCache caches recently fetched workflow details in this scope so
+	// reopening finished or archived runs avoids redundant Gets.
+	detailCache detailCache
 
 	// palView is the `:` command palette; registry is the command table it
 	// is loaded from and that its RunMsg is resolved against.
@@ -308,6 +314,9 @@ type detailState struct {
 	// archived marks a workflow read from the workflow archive rather than
 	// the live route.
 	archived bool
+	// dirty records that a watch event arrived while a detail fetch was
+	// already in flight, so one follow-up fetch runs when it completes.
+	dirty bool
 	// polledAt is when the last fetch started.
 	polledAt time.Time
 }
@@ -370,7 +379,7 @@ func NewRoot(r core.Reader, clock Clock, namespace string, interval time.Duratio
 			interval:              interval,
 			namespace:             namespace,
 			snapshotCap:           5000,
-			pageSize:              100,
+			pageSize:              500,
 		},
 		inflight:        map[string]inflightOp{},
 		theme:           theme,
@@ -702,7 +711,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// watch's state: a token refused workflows may still read the kind.
 		if m.kind(m.route) != nil {
 			var cmds []tea.Cmd
-			if !m.kindStates[m.route].loading {
+			if !m.kindStates[m.route].loading && m.kindPollDue(m.route) {
 				cmds = append(cmds, m.startKindFetch(m.route))
 			}
 			if m.connectionReady && !m.connectionFresh && !m.listState.loading && !terminalWatchMode(m.watchMode) {
@@ -721,10 +730,11 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.startListGeneration()
 		}
 		// Off the list route the tick is re-armed too, and the detail route
-		// refetches its workflow.
+		// refetches an in-progress workflow.
 		var cmds []tea.Cmd
-		// An archived run is fixed, so its detail is not polled.
-		if m.route == RouteDetail && !m.detailState.loading && m.selection.UID != "" && !m.detailState.archived &&
+		// Archived and finished runs are immutable, so skip automatic detail polls.
+		detailFinished := m.detailState.workflow.Summary.Ref == m.selection && core.FinishedPhase(m.detailState.workflow.Summary.Phase)
+		if m.route == RouteDetail && !m.detailState.loading && m.selection.UID != "" && !m.detailState.archived && !detailFinished &&
 			m.pollDue(m.detailState.polledAt, m.watchLive() && m.inSnapshot(m.selection.UID)) {
 			cmds = append(cmds, m.startDetailFetch())
 		}
@@ -1282,8 +1292,8 @@ func (m *Root) back() tea.Cmd {
 			return nil
 		}
 		m.route = RouteList
-		// Refetch now so the row the reader returns to shows the action's effect.
-		if !m.listState.loading && !terminalWatchMode(m.watchMode) {
+		// Skip the forced list refetch when a live watch keeps the snapshot fresh.
+		if !m.listState.loading && !terminalWatchMode(m.watchMode) && !(m.watchLive() && m.connectionFresh && len(m.listState.items) > 0) {
 			return m.startListGeneration()
 		}
 		return nil
@@ -1292,7 +1302,8 @@ func (m *Root) back() tea.Cmd {
 	}
 }
 
-// openWorkflow opens a workflow's detail.
+// openWorkflow opens a workflow's detail, serving a cached copy immediately
+// and skipping the network fetch for finished runs whose version matches.
 func (m *Root) openWorkflow(ref core.Ref) tea.Cmd {
 	// Reselecting the same workflow keeps the generation.
 	if m.route == RouteDetail && m.selection == ref && !m.detailState.archived {
@@ -1308,12 +1319,42 @@ func (m *Root) openWorkflow(ref core.Ref) tea.Cmd {
 	m.selection = ref
 	m.selGen++
 	m.route = RouteDetail
-	m.detailState = detailState{ref: ref, loading: true}
 	m.detailView.SetArchived(false)
+	if cached, ok := m.detailCache.get(ref); ok {
+		m.detailState = detailState{ref: ref, workflow: cached}
+		m.detailView.SetWorkflow(cached, m.deps.clock.Now())
+		if m.cachedWorkflowFresh(cached) {
+			return m.syncSections()
+		}
+		cmd := m.startDetailFetch()
+		m.beginSpan("detail_open", "detail")
+		return tea.Batch(cmd, m.syncSections())
+	}
+	m.detailState = detailState{ref: ref, loading: true}
 	m.detailView.SetLoading()
 	cmd := m.startDetailFetch()
 	m.beginSpan("detail_open", "detail")
 	return cmd
+}
+
+// cachedWorkflowFresh reports whether cached is a finished workflow whose
+// resource version matches the latest list snapshot (so reopening needs no Get).
+func (m *Root) cachedWorkflowFresh(cached core.Workflow) bool {
+	if !core.FinishedPhase(cached.Summary.Phase) {
+		return false
+	}
+	for _, it := range m.listState.items {
+		if it.Ref.UID == cached.Summary.Ref.UID {
+			if !core.FinishedPhase(it.Phase) {
+				return false
+			}
+			if it.ResourceVersion != "" && cached.Summary.ResourceVersion != "" && it.ResourceVersion != cached.Summary.ResourceVersion {
+				return false
+			}
+			return true
+		}
+	}
+	return true
 }
 
 // openLogs opens the logs pane and records the route it was opened from. A
@@ -1358,6 +1399,10 @@ func (m *Root) startLogSources(msg OpenLogsMsg) tea.Cmd {
 	}
 	if wf := m.detailState.workflow; wf.Summary.Ref.UID == msg.Ref.UID && wf.NodesAvailable {
 		m.logsView.SetSources(podSources(wf.Nodes))
+		return nil
+	}
+	if cached, ok := m.detailCache.get(msg.Ref); ok && cached.NodesAvailable {
+		m.logsView.SetSources(podSources(cached.Nodes))
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1536,7 +1581,9 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 	}
 	m.endSpan("detail_open", msg.RequestID, msg.Err != nil || msg.Workflow.Summary.Ref.UID != msg.Ref.UID)
 	if msg.Err != nil {
+		st.dirty = false
 		if msg.Err.Kind == core.ErrNotFound {
+			m.detailCache.deleteUID(msg.Ref.UID)
 			st.notFound = true
 			st.lastErr = nil
 			st.loading = false
@@ -1550,6 +1597,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 	}
 	// A same-name replacement has a new UID and is a different workflow.
 	if msg.Workflow.Summary.Ref.UID != msg.Ref.UID {
+		st.dirty = false
 		st.lastErr = core.NewAPIError(core.ErrNotFound, 404,
 			"workflow changed: selected UID no longer matches (workflow replaced?)")
 		st.loading = false
@@ -1559,8 +1607,25 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 	st.loading = false
 	st.lastErr = nil
 	st.notFound = false
+	m.detailCache.put(msg.Workflow)
+	// Keep the list row in sync with the detail just read.
+	if !st.archived {
+		for i := range m.listState.items {
+			if m.listState.items[i].Ref.UID == msg.Workflow.Summary.Ref.UID {
+				m.listState.items[i] = msg.Workflow.Summary
+				m.listView.SetItems(m.listState.items, m.deps.clock.Now())
+				break
+			}
+		}
+	}
 	m.detailView.SetWorkflow(msg.Workflow, m.deps.clock.Now())
-	return m.syncSections()
+	cmd := m.syncSections()
+	if st.dirty && m.route == RouteDetail && m.selection == msg.Ref {
+		st.dirty = false
+		return tea.Batch(cmd, m.startDetailFetch())
+	}
+	st.dirty = false
+	return cmd
 }
 
 // handleLogRecord applies one batch of log records unless it is stale.

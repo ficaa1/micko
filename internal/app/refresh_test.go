@@ -72,6 +72,15 @@ func TestLeavingDetailRefreshesTheList(t *testing.T) {
 	if !m.listState.loading {
 		t.Fatal("the list refresh was not started")
 	}
+
+	// With a live watch and fresh list, leaving detail skips the redundant list fetch.
+	m.listState.loading = false
+	m.watchMode = "watch"
+	m.setInflight("watch", uint64(m.watchAttempt), func() {})
+	m.Update(OpenWorkflowMsg{Ref: wf.Summary.Ref})
+	if cmd := m.back(); cmd != nil || m.listState.loading {
+		t.Fatalf("live watch back() refetched list: cmd=%v loading=%v", cmd != nil, m.listState.loading)
+	}
 }
 
 // r refetches the open workflow.
@@ -119,6 +128,8 @@ func TestATickRecollectsOnlyAStaleSnapshotOffTheList(t *testing.T) {
 func TestALiveWatchSlowsThePoll(t *testing.T) {
 	wf := workflowFixture("wf-1")
 	other := workflowFixture("wf-2")
+	finished := workflowFixture("wf-done")
+	finished.Summary.Phase = "Succeeded"
 	cases := []struct {
 		name     string
 		open     *core.Workflow
@@ -133,12 +144,13 @@ func TestALiveWatchSlowsThePoll(t *testing.T) {
 		{"detail, live watch, a minute on", &wf, true, time.Minute, true},
 		{"detail outside the snapshot", &other, true, 5 * time.Second, true},
 		{"detail, no watch", &wf, false, 5 * time.Second, true},
+		{"finished detail skipped", &finished, false, time.Minute, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			m := testRoot(t, fixtureReader(wf, other))
+			m := testRoot(t, fixtureReader(wf, other, finished))
 			clock := m.deps.clock.(*testkit.FakeClock)
-			m.listState.items = []core.Summary{wf.Summary}
+			m.listState.items = []core.Summary{wf.Summary, finished.Summary}
 			purpose := "list"
 			m.startListGeneration()
 			m.cancelInflight("list")
@@ -146,6 +158,7 @@ func TestALiveWatchSlowsThePoll(t *testing.T) {
 			if c.open != nil {
 				purpose = "detail"
 				m.Update(OpenWorkflowMsg{Ref: c.open.Summary.Ref})
+				m.detailState.workflow = *c.open
 				m.cancelInflight("detail")
 				m.detailState.loading = false
 			}
@@ -159,5 +172,54 @@ func TestALiveWatchSlowsThePoll(t *testing.T) {
 				t.Errorf("%s polled = %v, want %v", purpose, got, c.wantPoll)
 			}
 		})
+	}
+}
+
+// Reopening a finished workflow reuses the detail cache without a Get, and
+// watch events arriving during an in-flight detail fetch coalesce into one follow-up.
+func TestDetailCacheAndWatchCoalescing(t *testing.T) {
+	done := workflowFixture("wf-done")
+	done.Summary.Phase = "Succeeded"
+	done.Summary.ResourceVersion = "10"
+	running := workflowFixture("wf-run")
+	running.Summary.Phase = "Running"
+	running.Summary.ResourceVersion = "20"
+
+	f := fixtureReader(done, running)
+	m := testRoot(t, f)
+	m.listState.items = []core.Summary{done.Summary, running.Summary}
+
+	// First open fetches; reopening the finished run hits the cache.
+	deliver(m, m.openWorkflow(done.Summary.Ref))
+	if f.GetCalls != 1 {
+		t.Fatalf("first open GetCalls = %d, want 1", f.GetCalls)
+	}
+	m.back()
+	m.listState.loading = false
+	deliver(m, m.openWorkflow(done.Summary.Ref))
+	if f.GetCalls != 1 {
+		t.Fatalf("cached reopen GetCalls = %d, want 1", f.GetCalls)
+	}
+	// Explicit r still refreshes.
+	deliver(m, keys(m, "r"))
+	if f.GetCalls != 2 {
+		t.Fatalf("r GetCalls = %d, want 2", f.GetCalls)
+	}
+
+	// Watch events during an in-flight detail fetch mark dirty instead of canceling it.
+	cmd := m.openWorkflow(running.Summary.Ref)
+	firstID := m.inflight["detail"].id
+	m.applyWatchEvent(watchEventMsg{
+		genStamp: genStamp{Conn: m.connGen, Attempt: m.watchAttempt},
+		Event:    core.WatchEvent{Type: core.WatchModified, Summary: running.Summary, ResourceVersion: "21"},
+	})
+	if m.inflight["detail"].id != firstID || !m.detailState.dirty {
+		t.Fatalf("watch event replaced in-flight detail fetch: id=%d want=%d dirty=%v", m.inflight["detail"].id, firstID, m.detailState.dirty)
+	}
+	// Completing the in-flight fetch triggers exactly one follow-up fetch.
+	beforeGets := f.GetCalls
+	deliver(m, cmd)
+	if f.GetCalls != beforeGets+2 {
+		t.Fatalf("coalesced follow-up GetCalls = %d, want %d", f.GetCalls, beforeGets+2)
 	}
 }

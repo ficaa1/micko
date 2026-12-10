@@ -110,7 +110,8 @@ func TestListEOpensTheEvents(t *testing.T) {
 		}
 		selectors[r.FieldSelector] = true
 	}
-	if !selectors["involvedObject.kind=Workflow,involvedObject.name=demo-oom-backfill"] || !selectors["involvedObject.kind=Pod"] {
+	wantPodSel := "involvedObject.kind=Pod,involvedObject.name=demo-oom-backfill-backfill-quarter-2778986266"
+	if !selectors["involvedObject.kind=Workflow,involvedObject.name=demo-oom-backfill"] || !selectors[wantPodSel] {
 		t.Errorf("selectors = %v", selectors)
 	}
 	s := screen(m)
@@ -179,7 +180,10 @@ func TestEventsStreamsAreCanceledWhenLeft(t *testing.T) {
 	if f.EventStartCount() != 4 || !m.events.active {
 		t.Fatalf("coming back opened %d streams in all", f.EventStartCount())
 	}
-	want := map[string]string{"involvedObject.kind=Workflow,involvedObject.name=demo-oom-backfill": "701", "involvedObject.kind=Pod": "702"}
+	want := map[string]string{
+		"involvedObject.kind=Workflow,involvedObject.name=demo-oom-backfill": "701",
+		"involvedObject.kind=Pod,involvedObject.name=" + pod:                 "702",
+	}
 	if got := cursors(f.EventRequestLog()[2:]); !reflect.DeepEqual(got, want) {
 		t.Errorf("coming back to the section asked for %v, want the cursors %v", got, want)
 	}
@@ -260,7 +264,8 @@ func TestEventsReconnectRules(t *testing.T) {
 		t.Errorf("the status does not say it reconnects:\n%s", s)
 	}
 	retry(eventStreamPods)
-	if r := last(); r.FieldSelector != "involvedObject.kind=Pod" || r.ResourceVersion != "777" {
+	wantPodSel := "involvedObject.kind=Pod,involvedObject.name=demo-oom-backfill-backfill-quarter-2778986266"
+	if r := last(); r.FieldSelector != wantPodSel || r.ResourceVersion != "777" {
 		t.Errorf("reconnect request = %+v, want the pod stream from 777", r)
 	}
 	if !strings.Contains(screen(m), "live") {

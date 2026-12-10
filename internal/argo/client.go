@@ -51,8 +51,11 @@ type Client struct {
 	// the transport pointed at the owned endpoint across reconnects while the
 	// configured scheme, path prefix and TLS material stay fixed.
 	resolveBase func() string
-	// http performs the requests; redirects are rejected at this layer.
-	http *http.Client
+	// unaryHTTP performs non-streaming requests (HTTP/2 enabled for
+	// multiplexing over TLS/port-forwards); streamHTTP keeps HTTP/1.1 for
+	// long-lived watch, event, and log streams. Redirects are rejected on both.
+	unaryHTTP  *http.Client
+	streamHTTP *http.Client
 	// clock enables deterministic Retry-After parsing in tests.
 	now func() time.Time
 	// userAgent is the resolved User-Agent header value.
@@ -61,15 +64,23 @@ type Client struct {
 	unaryTimeout time.Duration
 	diagnostics  *diagnostics.Sink
 
-	// scopeMu guards the cached answer of serverScope. scopeKnown is set
-	// only by a successful answer, so a failed lookup is retried next time.
+	// scopeMu guards the cached answer and in-flight call of serverScope.
+	// scopeKnown is set only by a successful answer, so a failed lookup is
+	// retried next time.
 	scopeMu    sync.Mutex
 	scopeKnown bool
 	scopeNS    string
+	scopeWait  chan struct{}
+	scopeErr   error
 }
 
-// assert the frozen read contract is satisfied at compile time.
-var _ core.Reader = (*Client)(nil)
+// assert the frozen read and optional fast-path contracts are satisfied.
+var (
+	_ core.Reader        = (*Client)(nil)
+	_ core.GateScanner   = (*Client)(nil)
+	_ core.SummaryReader = (*Client)(nil)
+	_ core.NodesReader   = (*Client)(nil)
+)
 
 // Options configures the client. All credential material flows through a
 // callback; no token field exists on this struct.
@@ -152,19 +163,7 @@ func NewClient(opts Options) (*Client, error) {
 		dialTimeout = 10 * time.Second
 	}
 
-	// Unary deadlines bound reads without imposing a header timeout on quiet watches.
-	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:        8,
-		MaxIdleConnsPerHost: 4,
-		IdleConnTimeout:     60 * time.Second,
-		TLSHandshakeTimeout: dialTimeout,
-		// Streaming responses must not be buffered through HTTP/2; force
-		// HTTP/1.1 like the official client (HTTP/1.1 semantics end-to-end).
-		ForceAttemptHTTP2: false,
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: opts.InsecureSkipTLSVerify, MinVersion: tls.VersionTLS12}, //nolint:gosec // explicit user opt-in only
-	}
+	tlsCfg := &tls.Config{InsecureSkipVerify: opts.InsecureSkipTLSVerify, MinVersion: tls.VersionTLS12} //nolint:gosec // explicit user opt-in only
 	if !opts.InsecureSkipTLSVerify && opts.CAFile != "" {
 		pemData, err := os.ReadFile(opts.CAFile)
 		if err != nil {
@@ -174,20 +173,32 @@ func NewClient(opts Options) (*Client, error) {
 		if !pool.AppendCertsFromPEM(pemData) {
 			return nil, fmt.Errorf("argo client: caFile %q contains no PEM certificates", opts.CAFile)
 		}
-		transport.TLSClientConfig.RootCAs = pool
+		tlsCfg.RootCAs = pool
+	}
+
+	newTransport := func(allowHTTP2 bool) *http.Transport {
+		return &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
+			MaxIdleConns:        32,
+			MaxIdleConnsPerHost: 16,
+			IdleConnTimeout:     120 * time.Second,
+			TLSHandshakeTimeout: dialTimeout,
+			ForceAttemptHTTP2:   allowHTTP2,
+			TLSClientConfig:     tlsCfg.Clone(),
+		}
 	}
 
 	// Redirects are rejected via CheckRedirect returning an error; any
 	// credentials attached to the outstanding request are therefore never
 	// re-sent to the redirect target.
-	hc := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return errRedirected{code: httpRespCodeFromRedirect(req.Response)}
-		},
-		// No overall timeout: StreamLogs must stay alive indefinitely;
-		// cancellation is carried by the request context instead.
+	noRedirect := func(req *http.Request, via []*http.Request) error {
+		return errRedirected{code: httpRespCodeFromRedirect(req.Response)}
 	}
+	unaryClient := &http.Client{Transport: newTransport(true), CheckRedirect: noRedirect}
+	// Streaming responses stay on HTTP/1.1 so proxies and port-forwards flush
+	// line by line without HTTP/2 buffering.
+	streamClient := &http.Client{Transport: newTransport(false), CheckRedirect: noRedirect}
 	now := opts.Now
 	if now == nil {
 		now = time.Now
@@ -202,7 +213,8 @@ func NewClient(opts Options) (*Client, error) {
 		tokenSource:           opts.TokenSource,
 		caFile:                opts.CAFile,
 		insecureSkipTLSVerify: opts.InsecureSkipTLSVerify,
-		http:                  hc,
+		unaryHTTP:             unaryClient,
+		streamHTTP:            streamClient,
 		now:                   now,
 		resolveBase:           opts.ResolveServer,
 		unaryTimeout:          opts.RequestTimeout,
@@ -267,7 +279,10 @@ func (c *Client) baseURL() (*url.URL, error) {
 }
 
 // Close releases idle connections after requests have stopped.
-func (c *Client) Close() { c.http.CloseIdleConnections() }
+func (c *Client) Close() {
+	c.unaryHTTP.CloseIdleConnections()
+	c.streamHTTP.CloseIdleConnections()
+}
 
 // setAuthorization attaches the bearer credential. An empty token means the
 // deployment authenticates by another means (for example an Argo server run
@@ -314,11 +329,20 @@ func (c *Client) describeTokenSource() string {
 	return "configured credential source"
 }
 
+func (c *Client) httpClient(ep endpoint) *http.Client {
+	switch ep {
+	case endpointWatch, endpointEvents, endpointLogs:
+		return c.streamHTTP
+	default:
+		return c.unaryHTTP
+	}
+}
+
 // do returns a response with an open body; the caller must close it.
 func (c *Client) do(ctx context.Context, req *http.Request, ep endpoint) (*http.Response, error) {
 	timer := c.startTimer(ep)
 	req = req.WithContext(timer.trace(ctx))
-	resp, err := c.http.Do(req)
+	resp, err := c.httpClient(ep).Do(req)
 	if err != nil {
 		timer.fail()
 		var rerr errRedirected
@@ -632,71 +656,82 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 	if err != nil {
 		return core.Page{}, core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable response (protocol mismatch; see docs/development.md)", err)
 	}
-	if err := c.markSuspended(ctx, q, &page); err != nil {
-		return core.Page{}, err
+	if !q.SkipGateScan {
+		if err := c.markSuspended(ctx, q, &page); err != nil {
+			return core.Page{}, err
+		}
 	}
 	return page, nil
 }
 
+// hasUnmarkedIncomplete reports whether items contains any workflow that is
+// not finished and not already marked suspended via spec.suspend.
+func hasUnmarkedIncomplete(items []core.Summary) bool {
+	for _, it := range items {
+		if !core.FinishedPhase(it.Phase) && !it.Suspended {
+			return true
+		}
+	}
+	return false
+}
+
 // markSuspended fills Summary.Suspended for the page from a second, narrow
-// request.
-//
-// The page itself arrives without node data, so the marker has to come from
-// somewhere: this scan asks for the node maps of the incomplete workflows
-// alone. That is a small set against a namespace whose history is thousands
-// of workflows, and it is the only reason the main list can drop the node
-// map at all.
-//
-// A failed scan fails the list. Both requests go to the same server, and a
-// workflow parked on a gate that the list draws as plain Running is exactly
-// the row an operator must not miss; the list keeps its last good snapshot
-// and marks it stale instead.
+// request when the page contains any incomplete workflow not already marked.
 func (c *Client) markSuspended(ctx context.Context, q core.Query, page *core.Page) error {
-	if len(page.Items) == 0 {
+	if !hasUnmarkedIncomplete(page.Items) {
 		return nil
 	}
-	selector := incompleteSelector
-	if q.LabelSelector != "" {
-		// A comma-separated selector is an AND of its requirements.
-		selector = q.LabelSelector + "," + incompleteSelector
-	}
-	path := "/api/v1/workflows/" + url.PathEscape(q.Namespace)
-	req, err := c.newRequest(ctx, path, url.Values{
-		"listOptions.limit":         []string{fmt.Sprintf("%d", gateScanLimit)},
-		"listOptions.labelSelector": []string{selector},
-		"fields":                    []string{gateFields},
-	})
+	suspended, err := c.SuspendedUIDs(ctx, q.Namespace, q.LabelSelector)
 	if err != nil {
 		return err
 	}
-	resp, err := c.do(ctx, req, endpointGate)
-	if err != nil {
-		return err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return err
-	}
-	if isHTMLBody(body, resp) {
-		return mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
-	}
-	suspended, err := decodeSuspendedUIDs(body)
-	if err != nil {
-		return core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable gate scan (protocol mismatch; see docs/development.md)", err)
-	}
-	// The scan adds the gate half of the marker. The spec.suspend half came
-	// with the page itself and must survive a workflow the scan did not
-	// mark.
 	for i := range page.Items {
 		if suspended[page.Items[i].Ref.UID] {
 			page.Items[i].Suspended = true
 		}
 	}
 	return nil
+}
+
+// SuspendedUIDs scans incomplete workflows in namespace (all namespaces when
+// empty) and returns the UIDs holding a running Suspend node.
+func (c *Client) SuspendedUIDs(ctx context.Context, namespace, labelSelector string) (map[string]bool, error) {
+	ctx, cancel := c.withUnaryDeadline(ctx)
+	defer cancel()
+	selector := incompleteSelector
+	if labelSelector != "" {
+		// A comma-separated selector is an AND of its requirements.
+		selector = labelSelector + "," + incompleteSelector
+	}
+	path := "/api/v1/workflows/" + url.PathEscape(namespace)
+	req, err := c.newRequest(ctx, path, url.Values{
+		"listOptions.limit":         []string{fmt.Sprintf("%d", gateScanLimit)},
+		"listOptions.labelSelector": []string{selector},
+		"fields":                    []string{gateFields},
+	})
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.do(ctx, req, endpointGate)
+	if err != nil {
+		return nil, err
+	}
+	defer drainAndClose(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
+	}
+	body, err := readAllBody(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if isHTMLBody(body, resp) {
+		return nil, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
+	}
+	suspended, err := decodeSuspendedUIDs(body)
+	if err != nil {
+		return nil, core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable gate scan (protocol mismatch; see docs/development.md)", err)
+	}
+	return suspended, nil
 }
 
 // maxBodyBytes bounds a unary response body. List and Get answers are small;
@@ -738,7 +773,33 @@ func (c *Client) withUnaryDeadline(ctx context.Context) (context.Context, contex
 	return context.WithTimeout(ctx, d)
 }
 
+// summaryFields excludes template definitions when reading a single workflow
+// for summary-only checks (action preflight/read-back, watched workflows).
+const summaryFields = "-spec.templates,-status.storedTemplates,-status.storedWorkflowTemplateSpec"
+
+// nodesFields projects only the identity, pod naming annotation, and node map
+// needed to label workflow-wide log lines by step name.
+const nodesFields = "metadata.name,metadata.namespace,metadata.uid,metadata.annotations,status.nodes,status.compressedNodes,status.offloadNodeStatusVersion"
+
 func (c *Client) Get(ctx context.Context, ref core.Ref) (core.Workflow, error) {
+	return c.getWorkflow(ctx, ref, "")
+}
+
+// GetSummary reads a workflow's summary without template definitions.
+func (c *Client) GetSummary(ctx context.Context, ref core.Ref) (core.Summary, error) {
+	wf, err := c.getWorkflow(ctx, ref, summaryFields)
+	if err != nil {
+		return core.Summary{}, err
+	}
+	return wf.Summary, nil
+}
+
+// GetNodes reads a workflow's identity and node map without its spec.
+func (c *Client) GetNodes(ctx context.Context, ref core.Ref) (core.Workflow, error) {
+	return c.getWorkflow(ctx, ref, nodesFields)
+}
+
+func (c *Client) getWorkflow(ctx context.Context, ref core.Ref, fields string) (core.Workflow, error) {
 	ctx, cancel := c.withUnaryDeadline(ctx)
 	defer cancel()
 	path := "/api/v1/workflows/" + url.PathEscape(ref.Namespace) + "/" + url.PathEscape(ref.Name)
@@ -746,6 +807,9 @@ func (c *Client) Get(ctx context.Context, ref core.Ref) (core.Workflow, error) {
 	if ref.UID != "" {
 		// The UID lets the server fall back to the archive for a same-name workflow.
 		query.Set("uid", ref.UID)
+	}
+	if fields != "" {
+		query.Set("fields", fields)
 	}
 	req, err := c.newRequest(ctx, path, query)
 	if err != nil {
