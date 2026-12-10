@@ -353,9 +353,7 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	if msg.Result.Action == core.ActionRetry {
-		m.logCache.deleteUID(msg.Result.Target.UID)
-	}
+	m.logCache.evictRetryResult(msg.Result)
 	// A resubmit opens the workflow it started.
 	if next := msg.Result.Affected; (msg.Result.Action == core.ActionResubmit || msg.Result.Action == core.ActionSubmit) && next != nil && next.UID != "" && *next != msg.Result.Target {
 		m.actionFromMarks = false
@@ -420,6 +418,7 @@ func (m *Root) handleBulkStep(msg bulkStepMsg) tea.Cmd {
 	run := m.bulk
 	result := msg.Result
 	result.Outcome = settledOutcome(result.Outcome, msg.Err)
+	m.logCache.evictRetryResult(result)
 	run.items = append(run.items, actions.BulkItem{Result: result, Reason: errText(msg.Err)})
 	run.next++
 	if m.actionView != nil {

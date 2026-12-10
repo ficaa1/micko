@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/ficaa1/micko/internal/core"
@@ -41,18 +42,47 @@ const (
 // (never a silent clip).
 const markerTruncated = " …[truncated]"
 
-// buffer is the in-memory ring of retained entries (log lines + markers).
-type buffer struct {
-	buf []entry // retained entries in arrival order
+// Transcript is a snapshot of the retained log lines, markers and counters.
+type Transcript struct {
+	buf []entry
 
 	bytes   int // text bytes across retained log lines only
 	pushed  int64
 	evicted int64
 	dropped int64
+}
 
+// Bytes returns the retained log text size.
+func (t Transcript) Bytes() int { return t.bytes }
+
+// buffer is the in-memory ring of retained entries (log lines + markers).
+type buffer struct {
+	Transcript
 	maxLines, maxBytes int
 
 	mu sync.Mutex
+}
+
+// SnapshotTranscript copies the pane's bounded transcript for caching.
+func (m *Model) SnapshotTranscript() Transcript {
+	b := m.buf
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t := b.Transcript
+	t.buf = slices.Clone(t.buf)
+	return t
+}
+
+// RestoreTranscript seeds the pane with a cached transcript.
+func (m *Model) RestoreTranscript(t Transcript) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t.buf = slices.Clone(t.buf)
+	m.buf.mu.Lock()
+	m.buf.Transcript = t
+	m.buf.mu.Unlock()
+	m.headerDone = len(t.buf) > 0
+	m.invalidateLocked()
 }
 
 // NewBuffer creates a ring bounded by both caps; 0 means no cap.

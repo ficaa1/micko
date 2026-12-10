@@ -189,6 +189,7 @@ type LogRequest struct {
 	// visible/editable in the UI, never silently guessed.
 	Container string
 	Follow    bool
+	// SinceTime is the absolute source-time cutoff for a resumed stream.
 	SinceTime time.Time
 	TailLines int64
 }

@@ -295,6 +295,20 @@ func TestPanningShowsTheRestOfALongLine(t *testing.T) {
 			t.Fatalf("after %s the line reads %q, want %q", c.key, got, want)
 		}
 	}
+	t.Run("timestamps reset the left edge", func(t *testing.T) {
+		m := testModel(t)
+		record := rec("start " + long)
+		record.SourceTime = time.Date(2026, 9, 7, 10, 0, 0, 137000000, time.UTC)
+		m.ApplyRecords([]core.LogRecord{record})
+		for _, prefix := range []string{"2026-09-07T10:00:00.", "start "} {
+			press(m, '$')
+			m.Update(ctrlT())
+			lines := m.BodyLines()
+			if got := lines[len(lines)-1]; !strings.HasPrefix(got, label+prefix) {
+				t.Errorf("toggled line = %q, want prefix %q", got, label+prefix)
+			}
+		}
+	})
 }
 
 // A new pane for another container keeps wrapping and timestamps, and
@@ -324,7 +338,7 @@ func TestToggleGoldens(t *testing.T) {
 		m := testModel(t)
 		m.SetSources(map[string]string{"wf-1-transform-1": "transform(0)", "wf-1-load-2": "load"})
 		first := podRec("wf-1-transform-1", "2026-09-07T10:00:00Z reading raw-extract (184022 rows)")
-		first.SourceTime = time.Date(2026, 9, 7, 10, 0, 0, 137000000, time.UTC)
+		first.SourceTime = time.Date(2026, 9, 7, 12, 0, 0, 137000000, time.FixedZone("east", 2*60*60))
 		m.ApplyRecords([]core.LogRecord{
 			first,
 			podRec("wf-1-transform-1", "2026-09-07T10:00:03Z ERROR column 'revenue_eur' has 312 nulls; schema requires non-null values in every row"),

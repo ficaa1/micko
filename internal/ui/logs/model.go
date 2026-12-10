@@ -425,6 +425,7 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		return nil
 	case lk.Timestamps.Matches(key):
 		m.timestamps = !m.timestamps
+		m.left = 0
 		if m.search.term != "" {
 			m.updateSearchHits()
 		}

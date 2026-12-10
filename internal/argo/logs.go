@@ -85,8 +85,13 @@ func (c *Client) StreamLogs(ctx context.Context, req core.LogRequest, cb func(co
 	}
 	query.Set("logOptions.timestamps", "true")
 	if !req.SinceTime.IsZero() {
-		// Argo's gateway takes the Time message's fields; Kubernetes honours whole seconds.
-		query.Set("logOptions.sinceTime.seconds", strconv.FormatInt(req.SinceTime.Unix(), 10))
+		elapsed := c.now().Sub(req.SinceTime)
+		seconds := int64(elapsed / time.Second)
+		if elapsed%time.Second > 0 {
+			seconds++
+		}
+		// Allow for clock skew between the client and the cluster's nodes.
+		query.Set("logOptions.sinceSeconds", strconv.FormatInt(max(1, seconds+60), 10))
 	}
 	httpReq, err := c.newRequest(ctx, path, query)
 	if err != nil {

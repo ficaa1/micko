@@ -44,7 +44,7 @@ type logLine struct {
 
 func (l logLine) text(timestamps bool) string {
 	if timestamps && !l.SourceTime.IsZero() {
-		return l.SourceTime.Format(time.RFC3339Nano) + " " + l.Content
+		return l.SourceTime.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + l.Content
 	}
 	return l.Content
 }

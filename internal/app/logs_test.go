@@ -14,6 +14,7 @@ import (
 
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/testkit"
+	"github.com/ficaa1/micko/internal/ui/logs"
 )
 
 // requestLog records every log request a fake reader receives.
@@ -98,7 +99,7 @@ func TestTimestampsToggleInPlace(t *testing.T) {
 		_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 		deliver(m, cmd)
 		lines := m.logsView.RawLines()
-		if len(rl.all()) != 1 || len(lines) != len(before) || strings.Contains(strings.Join(lines, " "), ".137Z ") != on {
+		if len(rl.all()) != 1 || len(lines) != len(before) || strings.Contains(strings.Join(lines, " "), ".137000000Z ") != on {
 			t.Fatalf("timestamps on=%v: %d requests, %d lines, first record %q", on, len(rl.all()), len(lines), lines[1])
 		}
 	}
@@ -452,32 +453,134 @@ func TestNodeLogCache(t *testing.T) {
 		})
 	}
 
-	for _, limit := range []string{"bytes", "lines"} {
-		t.Run("retain tail at "+limit+" cap", func(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		count   int
+		content string
+	}{
+		{"wide lines", logs.MaxLines, strings.Repeat("x", 600)},
+		{"bytes", 600, strings.Repeat("x", 20<<10)},
+		{"lines", logs.MaxLines, "middle"},
+	} {
+		t.Run("retain tail at "+c.name+" cap", func(t *testing.T) {
 			m, rl := newCacheRoot(t, wf)
 			f := m.deps.reader.(*testkit.FakeReader)
-			count := logCacheMaxEntryLines
-			content := "middle"
-			if limit == "bytes" {
-				count = 128
-				content = strings.Repeat("x", logCacheMaxEntryBytes/count)
-			}
 			records := []core.LogRecord{{Content: "oldest"}}
-			for range count {
-				records = append(records, core.LogRecord{Content: content})
+			for range c.count {
+				records = append(records, core.LogRecord{Content: c.content})
 			}
 			f.StreamSequence = append(records, core.LogRecord{Content: "newest"})
 			_, cmd := m.Update(finishedPod)
 			deliver(m, cmd)
+			want := m.logsView.RawLines()
+			m.View()
+			countLine := m.logsView.BodyLines()[1]
+
 			m.Update(BackMsg{})
 			_, cmd = m.Update(finishedPod)
 			deliver(m, cmd)
 			got := m.logsView.RawLines()
-			if len(rl.all()) != 1 || m.logState.received != count || len(got) < 2 || got[len(got)-1] != "newest" || slices.Contains(got, "oldest") {
-				t.Fatalf("reopened %d lines with %d requests", len(got), len(rl.all()))
+			if !slices.Equal(got, want) || len(rl.all()) != 1 {
+				t.Errorf("reopened %d lines with %d requests, want the same %d lines with one request total", len(got), len(rl.all()), len(want))
+			}
+			m.View()
+			if got := m.logsView.BodyLines()[1]; got != countLine {
+				t.Errorf("reopened count = %q, want %q", got, countLine)
 			}
 		})
 	}
+
+	t.Run("empty EOF is fetched again", func(t *testing.T) {
+		m, rl := newCacheRoot(t, wf)
+		f := m.deps.reader.(*testkit.FakeReader)
+		f.StreamSequence = nil
+		_, cmd := m.Update(finishedPod)
+		deliver(m, cmd)
+		m.Update(BackMsg{})
+		f.StreamSequence = []core.LogRecord{{Content: "recovered log"}}
+		_, cmd = m.Update(finishedPod)
+		deliver(m, cmd)
+		if !slices.Contains(m.logsView.RawLines(), "recovered log") || len(rl.all()) != 2 {
+			t.Errorf("reopen after empty EOF made %d requests and showed %v", len(rl.all()), m.logsView.RawLines())
+		}
+	})
+
+	t.Run("unrelated workflow deletion preserves the open tail", func(t *testing.T) {
+		m, rl := newCacheRoot(t, wf)
+		request := OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}
+		at := testkit.FixtureEpoch
+		f := m.deps.reader.(*testkit.FakeReader)
+		f.StreamSequence = []core.LogRecord{
+			{Content: "live tail", SourceTime: at, PodName: request.PodName},
+			{Content: "next line", SourceTime: at.Add(time.Second), PodName: request.PodName},
+		}
+		f.StreamDelay = time.Hour
+		_, cmd := m.Update(request)
+		for _, msg := range runCmd(cmd) {
+			if batch, ok := msg.(logRecordMsg); ok {
+				m.Update(batch)
+				defer runCmd(batch.Next)
+			}
+		}
+		other := workflowFixture("wf-2")
+		m.Update(watchEventMsg{
+			genStamp: genStamp{Conn: m.connGen, Attempt: m.watchAttempt},
+			Event:    core.WatchEvent{Type: core.WatchDeleted, Summary: other.Summary},
+		})
+		m.Update(BackMsg{})
+		f.StreamDelay = 0
+		_, cmd = m.Update(request)
+		deliver(m, cmd)
+		reqs := rl.all()
+		if len(reqs) != 2 || !reqs[1].SinceTime.Equal(at.Truncate(time.Second)) {
+			t.Errorf("requests = %+v, want the second stream to resume the same tail", reqs)
+		}
+	})
+
+	t.Run("refused single retry preserves final logs", func(t *testing.T) {
+		m, f := newFleet(t, "wf=Failed")
+		ref := f.Order[0]
+		f.StreamSequence = []core.LogRecord{{Content: "original attempt"}}
+		request := OpenLogsMsg{Ref: ref, PodName: "pod", Container: "main"}
+		_, cmd := m.Update(request)
+		deliver(m, cmd)
+		m.Update(BackMsg{})
+
+		f.replaced[ref.Name] = true
+		drive(m, keys(m, "a", "R", "y"), nil)
+		_, cmd = m.Update(request)
+		if cmd != nil || !slices.Contains(m.logsView.RawLines(), "original attempt") {
+			deliver(m, cmd)
+			t.Error("refused retry cleared the original log")
+		}
+	})
+
+	t.Run("each successful bulk retry evicts final logs", func(t *testing.T) {
+		m, f := newFleet(t, "wf-a=Failed", "wf-b=Failed")
+		f.StreamSequence = []core.LogRecord{{Content: "original attempt"}}
+		for _, ref := range f.Order {
+			_, cmd := m.Update(OpenLogsMsg{Ref: ref, PodName: "pod", Container: "main"})
+			deliver(m, cmd)
+			m.Update(BackMsg{})
+		}
+		intent := keys(m, "space", "j", "space", "a", "R", "y")
+		if intent == nil {
+			t.Fatal("bulk retry did not emit an intent")
+		}
+		_, cmd := m.Update(intent())
+		for _, outcome := range []core.ActionOutcome{core.ActionConfirmed, core.ActionAccepted} {
+			if cmd == nil {
+				t.Fatal("bulk retry did not start a step")
+			}
+			msg := cmd().(bulkStepMsg)
+			msg.Result.Outcome = outcome
+			_, cmd = m.Update(msg)
+			key := logCacheKey{ref: msg.Result.Target, podName: "pod", container: "main"}
+			if _, ok := m.logCache.get(key); ok {
+				t.Errorf("%s retry left %s's original log in the cache", outcome, msg.Result.Target.Name)
+			}
+		}
+	})
 
 	t.Run("list resource version ahead", func(t *testing.T) {
 		m, rl := newCacheRoot(t, wf)

@@ -3,7 +3,6 @@ package app
 import (
 	"crypto/sha256"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/ficaa1/micko/internal/core"
@@ -15,9 +14,7 @@ const detailCacheCap = 32
 
 const (
 	logCacheCap           = 32
-	logCacheMaxEntryLines = logs.MaxLines
-	logCacheMaxEntryBytes = 2 << 20  // 2 MiB per log view
-	logCacheMaxTotalBytes = 16 << 20 // 16 MiB across all cached logs
+	logCacheMaxTotalBytes = 32 << 20 // 32 MiB across all cached logs
 )
 
 type detailCacheEntry struct {
@@ -109,8 +106,8 @@ type podLogCursor struct {
 
 type logCacheEntry struct {
 	key         logCacheKey
-	records     []core.LogRecord
-	bytes       int
+	transcript  logs.Transcript
+	received    int
 	complete    bool
 	newest      time.Time
 	pods        map[string]podLogCursor
@@ -118,7 +115,7 @@ type logCacheEntry struct {
 	unresumable bool
 }
 
-func (e logCacheEntry) size() int { return e.bytes + e.cursorBytes }
+func (e logCacheEntry) size() int { return e.transcript.Bytes() + e.cursorBytes }
 
 func (e logCacheEntry) sinceTime() time.Time {
 	if e.key.podName == "" {
@@ -139,14 +136,7 @@ func (p podLogCursor) contains(r core.LogRecord) bool {
 	return r.SourceTime.Before(p.at)
 }
 
-func (e *logCacheEntry) append(r core.LogRecord) {
-	e.records = append(e.records, r)
-	e.bytes += len(r.Content)
-	for len(e.records) > logCacheMaxEntryLines || e.bytes > logCacheMaxEntryBytes {
-		e.bytes -= len(e.records[0].Content)
-		e.records[0] = core.LogRecord{}
-		e.records = e.records[1:]
-	}
+func (e *logCacheEntry) record(r core.LogRecord) {
 	if !e.unresumable && !e.remember(r) {
 		e.unresumable = true
 		e.pods = nil
@@ -191,7 +181,6 @@ func (e *logCacheEntry) remember(r core.LogRecord) bool {
 }
 
 func (e logCacheEntry) clone() logCacheEntry {
-	e.records = slices.Clone(e.records)
 	e.pods = maps.Clone(e.pods)
 	for pod, cursor := range e.pods {
 		cursor.others = maps.Clone(cursor.others)
@@ -200,11 +189,10 @@ func (e logCacheEntry) clone() logCacheEntry {
 	return e
 }
 
-// epoch invalidates captures that were in flight when a workflow changed.
 type logCache struct {
 	entries    []logCacheEntry
 	totalBytes int
-	epoch      uint64
+	captureUID string // the one open stream eligible to populate the cache
 }
 
 func (c *logCache) get(key logCacheKey) (logCacheEntry, bool) {
@@ -226,10 +214,13 @@ func (c *logCache) get(key logCacheKey) (logCacheEntry, bool) {
 
 func (c *logCache) put(entry logCacheEntry) {
 	c.delete(entry.key)
+	if entry.received == 0 {
+		return
+	}
 	if entry.complete {
 		entry.pods = nil
 		entry.cursorBytes = 0
-	} else if len(entry.records) == 0 || entry.unresumable || entry.size() > logCacheMaxTotalBytes {
+	} else if entry.unresumable || entry.size() > logCacheMaxTotalBytes {
 		return
 	}
 	c.entries = append(c.entries, entry)
@@ -260,11 +251,23 @@ func (c *logCache) evictRetry(before, after core.Summary) {
 	}
 }
 
+func (c *logCache) evictRetryResult(result core.ActionResult) {
+	if result.Action == core.ActionRetry && (result.Outcome == core.ActionConfirmed || result.Outcome == core.ActionAccepted) {
+		c.deleteUID(result.Target.UID)
+	}
+}
+
+func (c *logCache) invalidateCapture(uid string) {
+	if c.captureUID == uid {
+		c.captureUID = ""
+	}
+}
+
 func (c *logCache) deleteUID(uid string) {
 	if uid == "" {
 		return
 	}
-	c.epoch++
+	c.invalidateCapture(uid)
 	kept := c.entries[:0]
 	for _, e := range c.entries {
 		if e.key.ref.UID == uid {
@@ -284,6 +287,7 @@ func (c *logCache) deleteCompletedPod(uid, podName string) {
 	kept := c.entries[:0]
 	for _, e := range c.entries {
 		if e.complete && e.key.ref.UID == uid && e.key.podName == podName {
+			c.invalidateCapture(uid)
 			c.totalBytes -= e.size()
 			continue
 		}
@@ -294,7 +298,7 @@ func (c *logCache) deleteCompletedPod(uid, podName string) {
 }
 
 func (c *logCache) clear() {
-	c.epoch++
+	c.captureUID = ""
 	clear(c.entries)
 	c.entries = nil
 	c.totalBytes = 0

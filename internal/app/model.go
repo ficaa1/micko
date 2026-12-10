@@ -333,19 +333,18 @@ type detailState struct {
 
 // logState is the logs route's data and status.
 type logState struct {
-	ref          core.Ref
-	podName      string
-	container    string
-	received     int
-	running      bool
-	follow       bool
-	lastErr      error
-	canceled     bool
-	archived     bool
-	streamID     uint64
-	capture      logCacheEntry
-	captureEpoch uint64
-	overlap      map[string]podLogCursor
+	ref       core.Ref
+	podName   string
+	container string
+	received  int
+	running   bool
+	follow    bool
+	lastErr   error
+	canceled  bool
+	archived  bool
+	streamID  uint64
+	capture   logCacheEntry
+	overlap   map[string]podLogCursor
 }
 
 // NewRoot builds the root model. The reader's optional interfaces enable
@@ -1413,7 +1412,7 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 	key := logCacheKey{ref: msg.Ref, podName: msg.PodName, container: msg.Container}
 	m.logState = logState{
 		ref: msg.Ref, podName: msg.PodName, container: msg.Container, archived: archived,
-		capture: logCacheEntry{key: key}, captureEpoch: m.logCache.epoch,
+		capture: logCacheEntry{key: key},
 	}
 	var since time.Time
 	if !useCache {
@@ -1422,8 +1421,8 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 		if entry.complete && !immutable {
 			m.logCache.delete(key)
 		} else {
-			m.logsView.ApplyRecords(entry.records)
-			m.logState.received = len(entry.records)
+			m.logsView.RestoreTranscript(entry.transcript)
+			m.logState.received = entry.received
 			if entry.complete {
 				m.logsView.SetPhase(logs.PhaseEnded)
 				m.archivedLogOutcome(nil)
@@ -1434,6 +1433,7 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 			since = entry.sinceTime()
 		}
 	}
+	m.logCache.captureUID = msg.Ref.UID
 	m.logState.running = true
 	stream := m.startLogStream(msg, !immutable, since)
 	m.beginSpan("first_log", "logs")
@@ -1556,9 +1556,12 @@ func (m *Root) leaveLogs() {
 
 func (m *Root) saveLogs(complete bool) {
 	st := &m.logState
-	if st.ref.UID != "" && st.captureEpoch == m.logCache.epoch {
+	if st.ref.UID != "" && st.ref.UID == m.logCache.captureUID {
 		st.capture.complete = complete
+		st.capture.received = st.received
+		st.capture.transcript = m.logsView.SnapshotTranscript()
 		m.logCache.put(st.capture)
+		m.logCache.invalidateCapture(st.ref.UID)
 	}
 	st.capture = logCacheEntry{}
 	st.overlap = nil
@@ -1781,7 +1784,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 		if n.PodName != "" && !core.FinishedPhase(n.Phase) {
 			m.logCache.deleteCompletedPod(msg.Ref.UID, n.PodName)
 			if stream := &m.logState; stream.running && !stream.follow && stream.ref == msg.Ref && stream.podName == n.PodName {
-				m.logCache.epoch++
+				m.logCache.invalidateCapture(msg.Ref.UID)
 			}
 		}
 	}
@@ -1852,13 +1855,14 @@ func (m *Root) handleLogRecord(msg logRecordMsg) tea.Cmd {
 	}
 	st := &m.logState
 	records := msg.Records[:0]
+	capturing := m.logCache.captureUID != ""
 	for _, r := range msg.Records {
 		if st.overlap[r.PodName].contains(r) {
 			continue
 		}
 		records = append(records, r)
-		if st.ref.UID != "" {
-			st.capture.append(r)
+		if capturing {
+			st.capture.record(r)
 		}
 	}
 	st.received += len(records)
@@ -1872,6 +1876,7 @@ func (m *Root) handleLogRecord(msg logRecordMsg) tea.Cmd {
 		if !msg.Canceled && msg.Err == nil {
 			m.saveLogs(m.nodeLogImmutable(st.ref, st.podName, st.archived))
 		} else {
+			m.logCache.invalidateCapture(st.ref.UID)
 			st.capture = logCacheEntry{}
 			st.overlap = nil
 		}
