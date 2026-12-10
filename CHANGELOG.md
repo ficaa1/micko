@@ -7,6 +7,14 @@
 - In the command palette, `enter` runs the highlighted command or uses
   the highlighted namespace or profile. With no name typed or chosen
   with the arrows, `ns` and `profile` open their pickers.
+- Action confirmations now use `enter` (or `y`) to confirm and `esc` or `c`
+  to cancel. Terminate and delete use the same single confirmation instead of
+  retyping the name or confirming twice, and narrow panes no longer block
+  action keys.
+- Stale list refreshes no longer block workflow or resource actions, startup
+  connects automatically to `currentProfile` or the sole configured profile,
+  plain HTTP and `insecureSkipTLSVerify` are allowed on direct URL profiles,
+  and `v` reveal persists across workflow switches.
 - Faster networking over `kubectl port-forward`: HTTP/2 multiplexing and larger
   connection pools for unary requests, single-pass gate scans skipped when no
   workflows are running, larger list page sizes, field projections on watch,

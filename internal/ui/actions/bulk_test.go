@@ -106,7 +106,7 @@ func TestBulkConfirmationListsTheTargets(t *testing.T) {
 		"ns/run-07",
 		"… and 3 more",
 		"1 marked workflow left alone: retry does not apply to it.",
-		"[y] Yes",
+		"[enter] Confirm",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("confirmation lacks %q:\n%s", want, view)
@@ -143,77 +143,39 @@ func TestBulkConfirmEmitsOneRequestPerApplicableTarget(t *testing.T) {
 	}
 }
 
-// Bulk terminate requires the applicable count, or the name when only one target applies.
-func TestBulkTerminateGate(t *testing.T) {
+// Bulk terminate and delete confirm in one step with enter.
+func TestBulkTerminateAndDeleteConfirmOnce(t *testing.T) {
 	for _, c := range []struct {
-		name                 string
-		targets              []core.Summary
-		prompt, wrong, right string
-		refs                 []string
-		confirmation         core.Confirmation
+		name    string
+		key     string
+		action  core.Action
+		warning string
+		refs    []string
 	}{
-		{"count", mixed(), "Type 2 (the number of workflows)", "gate", "2", []string{"gate", "busy"}, core.Confirmation{Confirmed: true, BulkSize: 2, TypedCount: "2"}},
-		{"one applicable", []core.Summary{summary("gate", "Running", true), summary("finished", "Succeeded", false)}, "Type gate to confirm", "1", "gate", []string{"gate"}, core.Confirmation{Confirmed: true, TypedName: "gate"}},
+		{"terminate", "t", core.ActionTerminate, "WARNING: terminate is irreversible", []string{"gate", "busy"}},
+		{"delete", "d", core.ActionDelete, "WARNING: delete cannot be undone", []string{"gate", "broken", "busy"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := bulkModel(c.targets)
+			m := bulkModel(mixed())
 			m.OpenMenu()
-			press(m, "t")
-			if m.State() != StateTypedName || !strings.Contains(m.View().Content, c.prompt) {
+			press(m, c.key)
+			if m.State() != StateConfirm || !strings.Contains(m.View().Content, c.warning) {
 				t.Fatalf("state=%v view=%s", m.state, m.View().Content)
 			}
-			press(m, c.wrong)
-			if cmd := press(m, "enter"); cmd != nil || m.State() != StateTypedName {
-				t.Fatal("wrong text passed gate")
-			}
-			for range len(c.wrong) {
-				m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
-			}
-			press(m, c.right)
 			cmd := press(m, "enter")
 			if cmd == nil {
-				t.Fatal("correct text produced no intent")
+				t.Fatal("enter produced no intent")
 			}
 			intent := cmd().(BulkIntentMsg)
 			if len(intent.Requests) != len(c.refs) {
 				t.Fatalf("requests=%+v", intent.Requests)
 			}
 			for i, r := range intent.Requests {
-				if r.Ref.Name != c.refs[i] || r.Action != core.ActionTerminate || r.Confirmation != c.confirmation {
+				if r.Ref.Name != c.refs[i] || r.Action != c.action || !r.Confirmation.Confirmed {
 					t.Fatalf("request[%d]=%+v", i, r)
 				}
 			}
 		})
-	}
-}
-
-// Delete requires a separate capital D confirmation and cancels on every other key.
-func TestDeleteNeedsASecondDistinctConfirmation(t *testing.T) {
-	ref := core.Ref{Namespace: "ns", Name: "wf", UID: "u"}
-	for _, repeat := range []string{"d", "y", "enter", "esc"} {
-		m := NewWithOptions(ref, Options{AllowActions: true})
-		m.OpenMenu()
-		press(m, "d", "y")
-		if m.State() != StateFinal {
-			t.Fatalf("y did not lead to the final screen: state=%v", m.State())
-		}
-		if !strings.Contains(m.View().Content, "Press D (shift+d) to delete") {
-			t.Fatalf("final screen = %s", m.View().Content)
-		}
-		if cmd := press(m, repeat); cmd != nil || m.State() != StateIdle {
-			t.Fatalf("%q on the final screen: state=%v, want cancelled", repeat, m.State())
-		}
-	}
-	m := NewWithOptions(ref, Options{AllowActions: true})
-	m.OpenMenu()
-	press(m, "d", "y")
-	cmd := press(m, "D")
-	if cmd == nil {
-		t.Fatal("D did not confirm the delete")
-	}
-	req := cmd().(ActionIntentMsg).Request
-	if req.Action != core.ActionDelete || !req.Confirmation.Confirmed || !req.Confirmation.Final {
-		t.Fatalf("request = %+v", req)
 	}
 }
 

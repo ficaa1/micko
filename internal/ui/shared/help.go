@@ -102,9 +102,9 @@ func helpLines() []string {
 		"          " + logk.Search.Hint() + "  " + logk.NextMatch.Primary() + " / " + logk.PrevMatch.Primary() + " next / previous match  " + logk.Filter.Primary() + " only matching lines",
 		"          " + logk.Wrap.Primary() + " wrap long lines  " + logk.Labels.Primary() + " source labels  " + logk.Pipe.Primary() + " pipe to a program",
 		"          " + logk.Timestamps.Primary() + " server timestamps (reopens the stream, keeps the lines)",
-		"Actions   " + gk.Actions.Primary() + " open actions  ↑/↓ or j/k choose  " + ak.Select.Hint() + "  esc cancel",
+		"Actions   " + gk.Actions.Primary() + " open  ↑/↓ or j/k choose  " + ak.Confirm.Hint() + "  " + ak.Cancel.Hint(),
 		"          " + ak.Resume.Hint() + "  " + ak.Suspend.Hint() + "  " + ak.Retry.Hint() + "  " + ak.Resubmit.Hint() + "  " + ak.Stop.Hint() + " / submit",
-		"          " + ak.Terminate.Hint() + " (type the name)  " + ak.Delete.Hint() + " (then only " + ak.DeleteFinal.Primary() + " deletes)",
+		"          " + ak.Terminate.Hint() + "  " + ak.Delete.Hint(),
 		"          marked: one request per workflow, in order; results stay until esc",
 	}
 }

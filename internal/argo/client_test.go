@@ -18,8 +18,7 @@ import (
 	"github.com/ficaa1/micko/internal/core"
 )
 
-// NewClient refuses a server URL that could leak credentials or is not
-// plain HTTP on loopback or HTTPS.
+// NewClient refuses a server URL that could leak credentials or uses an unsupported scheme.
 func TestNewClientRefusesUnsafeURLs(t *testing.T) {
 	cases := []struct {
 		server  string
@@ -28,7 +27,7 @@ func TestNewClientRefusesUnsafeURLs(t *testing.T) {
 		{"https://argo.example.test/argo", false},
 		{"http://127.0.0.1:2746", false},
 		{"http://localhost:2746", false},
-		{"http://argo.example.test", true},
+		{"http://argo.example.test", false},
 		{"https://user:pass@argo.example.test", true},
 		{"https://argo.example.test/?token=abc", true},
 		{"ftp://argo.example.test", true},

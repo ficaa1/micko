@@ -28,8 +28,8 @@ func TestThemedActionPaneKeepsItsWords(t *testing.T) {
 		keys []string
 	}{
 		{"menu", func(m *Model) { m.OpenMenu() }, []string{"[r]", "[esc]"}},
-		{"confirmation", func(m *Model) { m.Open(core.ActionRetry) }, []string{"[y]", "[n/esc/enter]"}},
-		{"terminate", func(m *Model) { m.Open(core.ActionTerminate) }, []string{"[enter]", "[esc]"}},
+		{"confirmation", func(m *Model) { m.Open(core.ActionRetry) }, []string{"[enter]", "[esc/c]"}},
+		{"terminate", func(m *Model) { m.Open(core.ActionTerminate) }, []string{"[enter]", "[esc/c]"}},
 		{"unavailable", func(m *Model) { m.OpenUnavailable("connection lost") }, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

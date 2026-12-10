@@ -304,8 +304,10 @@ func TestNodeLogCache(t *testing.T) {
 
 	// A delayed old stream reply cannot repopulate the cache after invalidation.
 	m.logCache.deleteUID(wf.Summary.Ref.UID)
-	m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"})
+	delayed := m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"})
 	staleID := m.logState.streamID
+	// Drain the command without applying it so the goroutine exits cleanly before invalidation.
+	runCmd(delayed)
 	m.logCache.deleteUID(wf.Summary.Ref.UID)
 	m.Update(logRecordMsg{
 		genStamp:  genStamp{Conn: m.connGen, Sel: m.selGen},
@@ -318,10 +320,12 @@ func TestNodeLogCache(t *testing.T) {
 	}
 
 	// Switching namespace clears the log cache.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	beforeReset := len(rl.all())
 	m.resetRoutes()
 	deliver(m, m.openWorkflow(wf.Summary.Ref))
 	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
-	if got := len(rl.all()); got != 7 {
-		t.Fatalf("after resetRoutes streams = %d, want 7", got)
+	if got := len(rl.all()); got != beforeReset+1 {
+		t.Fatalf("after resetRoutes streams = %d, want %d", got, beforeReset+1)
 	}
 }

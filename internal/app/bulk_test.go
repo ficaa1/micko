@@ -396,12 +396,12 @@ func TestAJournalFailureIsIsolatedAndReportedOnce(t *testing.T) {
 	}
 }
 
-// Delete takes a second, distinct confirmation and is sent as final.
-func TestDeleteIsSentFinal(t *testing.T) {
+// Delete confirms in one step with enter.
+func TestDeleteConfirmsInOneStep(t *testing.T) {
 	m, fl := newFleet(t, "wf-a")
-	keys(m, "a", "d", "y")
-	drive(m, keys(m, "D"), nil)
-	if len(fl.sent) != 1 || fl.sent[0].Action != core.ActionDelete || !fl.sent[0].Confirmation.Final {
+	keys(m, "a", "d")
+	drive(m, keys(m, "enter"), nil)
+	if len(fl.sent) != 1 || fl.sent[0].Action != core.ActionDelete || !fl.sent[0].Confirmation.Confirmed {
 		t.Fatalf("sent = %+v", fl.sent)
 	}
 	if !strings.Contains(m.flash, "delete confirmed") {
@@ -415,8 +415,8 @@ func TestDeletingFromTheDetailReturnsToTheList(t *testing.T) {
 	if m.route != RouteDetail {
 		t.Fatalf("route = %v", m.route)
 	}
-	keys(m, "a", "d", "y")
-	drive(m, keys(m, "D"), nil)
+	keys(m, "a", "d")
+	drive(m, keys(m, "enter"), nil)
 	if len(f.sent) != 1 || m.route != RouteList {
 		t.Fatalf("sent=%v route=%v, want one delete and the list", f.sentNames(), m.route)
 	}

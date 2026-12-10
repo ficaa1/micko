@@ -66,7 +66,7 @@ func renderResource(m *Model) string {
 		if m.state == StateEditParam {
 			b.WriteString("enter keep  ctrl+backspace clear  esc discard\n")
 		} else {
-			b.WriteString("[y] Confirm  [enter/esc] Cancel\n")
+			b.WriteString("[enter] Confirm  [esc/c] Cancel\n")
 		}
 	case StateSubmitting:
 		b.WriteString("Checking identity and sending once; waiting for the server.\n")

@@ -221,7 +221,7 @@
         <h2>Act on marked runs</h2>
         <p>Mark workflows with <kbd>space</kbd> and press <kbd>a</kbd> to see how many qualify for each action. After you confirm, micko checks each run again just before sending, sends one request at a time and never retries.</p>
         <p>On template and cron lists, <kbd>a</kbd> opens the actions menu. Edit parameters when you submit a template or start a CronWorkflow immediately. The cron menu can also suspend or resume its schedule. To edit parameters for a resubmit, open the workflow first.</p>
-        <p>Type the workflow name to confirm termination. Deletion requires two confirmations. Use <code>--read-only</code> to disable actions for the session.</p>
+        <p>Every action asks for confirmation (<kbd>enter</kbd> to confirm, <kbd>esc</kbd> or <kbd>c</kbd> to cancel). Use <code>--read-only</code> to disable actions for the session.</p>
         <div class="outcomes">
           <div><b style="color:var(--olive)">CONFIRMED</b>end state observed</div>
           <div><b style="color:var(--blue)">ACCEPTED</b>applied, end state not yet seen</div>

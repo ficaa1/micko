@@ -71,20 +71,11 @@ func TestActionRequestValidation(t *testing.T) {
 		{"resume cancelled", ActionResume, Confirmation{}, nil, "action not confirmed", ErrActionNotConfirmed},
 		{"replaced workflow", ActionResume, Confirmation{Confirmed: true}, &replaced,
 			`workflow UID mismatch: expected "uid", got "new"`, nil},
-		{"unknown action", Action("explode"), Confirmation{Confirmed: true, Final: true}, nil, `unsupported action "explode"`, nil},
-		{"terminate with the typed name", ActionTerminate, Confirmation{Confirmed: true, TypedName: "wf"}, nil, "", nil},
-		{"terminate with another name", ActionTerminate, Confirmation{Confirmed: true, TypedName: "other"}, nil,
-			"confirmation name does not match workflow name", ErrConfirmationNameMismatch},
-		{"bulk terminate with the count", ActionTerminate, Confirmation{Confirmed: true, BulkSize: 3, TypedCount: "3"}, nil, "", nil},
-		{"bulk terminate with another count", ActionTerminate, Confirmation{Confirmed: true, BulkSize: 3, TypedCount: "2"}, nil,
-			"confirmation name does not match workflow name", ErrConfirmationNameMismatch},
-		{"bulk terminate with no count", ActionTerminate, Confirmation{Confirmed: true, BulkSize: 3}, nil,
-			"confirmation name does not match workflow name", ErrConfirmationNameMismatch},
-		{"single terminate with a count", ActionTerminate, Confirmation{Confirmed: true, BulkSize: 1, TypedCount: "1"}, nil,
-			"confirmation name does not match workflow name", ErrConfirmationNameMismatch},
-		{"delete after the first step", ActionDelete, Confirmation{Confirmed: true}, nil,
-			"delete needs its final confirmation", ErrDeleteNotFinal},
-		{"delete after the final step", ActionDelete, Confirmation{Confirmed: true, Final: true}, nil, "", nil},
+		{"unknown action", Action("explode"), Confirmation{Confirmed: true}, nil, `unsupported action "explode"`, nil},
+		{"terminate confirmed", ActionTerminate, Confirmation{Confirmed: true}, nil, "", nil},
+		{"terminate cancelled", ActionTerminate, Confirmation{}, nil, "action not confirmed", ErrActionNotConfirmed},
+		{"delete confirmed", ActionDelete, Confirmation{Confirmed: true}, nil, "", nil},
+		{"delete cancelled", ActionDelete, Confirmation{}, nil, "action not confirmed", ErrActionNotConfirmed},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -138,7 +129,7 @@ func TestActionWireBodies(t *testing.T) {
 				Ref:    Ref{Namespace: "ns", Name: "wf", UID: "secret-uid"},
 				Action: c.action, NodeFieldSelector: "phase=Failed", RestartSuccessful: true, Memoized: true,
 				Parameters: []string{"x=y"}, Message: "operator stop",
-				Confirmation: Confirmation{Confirmed: true, TypedName: "wf", Final: true},
+				Confirmation: Confirmation{Confirmed: true},
 			}
 			body, err := json.Marshal(req.WireBody())
 			if err != nil || string(body) != c.want {

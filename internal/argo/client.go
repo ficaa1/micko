@@ -148,12 +148,6 @@ func NewClient(opts Options) (*Client, error) {
 			return nil, fmt.Errorf("argo client: server URL query parameter %q looks like a credential and is rejected", k)
 		}
 	}
-	// Plain HTTP to non-loopback is rejected here too (loopback stays
-	// allowed for dev/demo; the same contract internal/config enforces).
-	if u.Scheme == "http" && !isLoopback(u.Hostname()) {
-		return nil, fmt.Errorf("argo client: plain HTTP to non-loopback host %q rejected (use https; loopback http is allowed for dev/demo)", u.Hostname())
-	}
-
 	if opts.TokenFn == nil {
 		return nil, fmt.Errorf("argo client: credential source (TokenFn) required")
 	}
@@ -240,15 +234,9 @@ func httpRespCodeFromRedirect(resp *http.Response) int {
 	return resp.StatusCode
 }
 
-func isLoopback(host string) bool {
-	return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" ||
-		(len(host) > 8 && strings.HasPrefix(host, "127."))
-}
-
 // baseURL returns the base URL to use for the next request. It preserves the
 // configured scheme, path prefix and userinfo-free contract: only host and
-// port are adopted from the resolver, and only when they parse and pass the
-// same plain-HTTP loopback rule enforced at construction.
+// port are adopted from the resolver.
 //
 // A resolver that cannot name an endpoint fails the request. The endpoint it
 // resolves is a local forwarded port, and the previous one is released as
@@ -271,10 +259,6 @@ func (c *Client) baseURL() (*url.URL, error) {
 	}
 	next := *c.base
 	next.Host = u.Host
-	if next.Scheme == "http" && !isLoopback(next.Hostname()) {
-		return nil, core.NewAPIError(core.ErrUnavailable, 0,
-			"server endpoint is plain HTTP off loopback")
-	}
 	return &next, nil
 }
 

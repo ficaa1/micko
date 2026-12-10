@@ -123,7 +123,7 @@ func TestActionOutcome(t *testing.T) {
 			shortObservation(t)
 			r := c.reader()
 			m := armedRoot(r, actions.Options{})
-			req := core.ActionRequest{Ref: wf.Summary.Ref, Action: c.action, Confirmation: core.Confirmation{Confirmed: true, TypedName: "wf"}}
+			req := core.ActionRequest{Ref: wf.Summary.Ref, Action: c.action, Confirmation: core.Confirmation{Confirmed: true}}
 			msgs := runCmd(m.startAction(req))
 			if len(msgs) != 1 {
 				t.Fatalf("messages = %d", len(msgs))
@@ -278,46 +278,53 @@ func TestRootKeyboardActionReachesExecutorAndRendersOutcome(t *testing.T) {
 	}
 }
 
-// Stale data blocks actions and says why until a fresh snapshot arrives.
-func TestStaleDataBlocksActions(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		stale  func(m *Root)
-		reason string
-		fresh  func(m *Root)
-	}{
-		{"connection lost", func(m *Root) { m.SetConnectionState(false, "") }, "connection lost",
-			func(m *Root) { m.SetConnectionState(true, "") }},
-		{"list failed", func(m *Root) {
-			m.handleListLoaded(listLoadedMsg{Err: &core.APIError{Kind: core.ErrUnavailable, Message: "connection refused"}})
-		}, "data is stale", func(*Root) {}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			wf := workflowFixture("wf")
-			m := armedRoot(&betaReader{FakeReader: fixtureReader(wf)}, actions.Options{})
-			m.route = RouteDetail
-			m.selection = wf.Summary.Ref
-			req := core.ActionRequest{Ref: wf.Summary.Ref, Action: core.ActionResume, Confirmation: core.Confirmation{Confirmed: true}}
+// A lost connection blocks actions until it returns; a stale list poll does not.
+func TestConnectionLossBlocksActionsButStaleListDoesNot(t *testing.T) {
+	wf := workflowFixture("wf")
+	m := armedRoot(&betaReader{FakeReader: fixtureReader(wf)}, actions.Options{})
+	m.route = RouteDetail
+	m.selection = wf.Summary.Ref
+	req := core.ActionRequest{Ref: wf.Summary.Ref, Action: core.ActionResume, Confirmation: core.Confirmation{Confirmed: true}}
 
-			c.stale(m)
-			if cmd := m.startAction(req); cmd != nil {
-				t.Fatal("an action started over stale data")
-			}
-			keys(m, "a")
-			if m.actionView.State() != actions.StateUnavailable || !strings.Contains(m.actionView.View().Content, c.reason) {
-				t.Fatalf("a: state %v\n%s", m.actionView.State(), m.actionView.View().Content)
-			}
-			keys(m, "esc")
+	// A failed list poll leaves actions open.
+	m.handleListLoaded(listLoadedMsg{Err: &core.APIError{Kind: core.ErrUnavailable, Message: "connection refused"}})
+	keys(m, "a")
+	if m.actionView.State() != actions.StateMenu {
+		t.Fatalf("stale list blocked action menu: state %v\n%s", m.actionView.State(), m.actionView.View().Content)
+	}
+	keys(m, "esc")
+	if cmd := m.startAction(req); cmd == nil {
+		t.Fatal("stale list blocked startAction")
+	}
+	m.cancelInflight("action")
 
-			c.fresh(m)
-			if cmd := m.startAction(req); cmd != nil {
-				t.Fatal("an action started before a fresh snapshot")
-			}
-			m.handleListLoaded(listLoadedMsg{Page: core.Page{Items: []core.Summary{wf.Summary}}})
-			if cmd := m.startAction(req); cmd == nil {
-				t.Fatal("a fresh snapshot did not open the gate")
-			}
-		})
+	// A lost port-forward blocks actions until it reconnects.
+	m.SetConnectionState(false, "")
+	if cmd := m.startAction(req); cmd != nil {
+		t.Fatal("an action started while disconnected")
+	}
+	keys(m, "a")
+	if m.actionView.State() != actions.StateUnavailable || !strings.Contains(m.actionView.View().Content, "connection lost") {
+		t.Fatalf("a: state %v\n%s", m.actionView.State(), m.actionView.View().Content)
+	}
+	keys(m, "esc")
+
+	m.SetConnectionState(true, "")
+	if cmd := m.startAction(req); cmd == nil {
+		t.Fatal("reconnecting did not open the action gate")
+	}
+	m.cancelInflight("action")
+
+	// Losing the connection after opening confirmation refuses cleanly instead of sticking.
+	keys(m, "a", "r")
+	m.SetConnectionState(false, "")
+	deliver(m, keys(m, "enter"))
+	if m.actionView.State() != actions.StateOutcome || !strings.Contains(m.actionView.View().Content, "REFUSED") {
+		t.Fatalf("lost connection during confirm: state=%v\n%s", m.actionView.State(), m.actionView.View().Content)
+	}
+	keys(m, "esc")
+	if m.actionView.State() != actions.StateIdle {
+		t.Fatalf("esc did not close refused pane: state=%v", m.actionView.State())
 	}
 }
 
