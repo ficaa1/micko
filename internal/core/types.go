@@ -30,6 +30,9 @@ type Query struct {
 	Continue string
 	// Limit is the page size; 0 means server default.
 	Limit int64
+	// SkipGateScan omits the per-page Suspend node scan when the caller runs
+	// a single scan across all collected pages instead.
+	SkipGateScan bool
 }
 
 // Summary is the list-level projection of a workflow.
@@ -212,4 +215,20 @@ type Reader interface {
 	// a clean finite EOF; context cancellation is distinguishable from
 	// network failure; the caller owns the reconnect policy.
 	StreamLogs(context.Context, LogRequest, func(LogRecord) error) error
+}
+
+// GateScanner resolves running Suspend nodes across a scope in one call so a
+// multi-page list avoids repeating the scan on every page.
+type GateScanner interface {
+	SuspendedUIDs(ctx context.Context, namespace, labelSelector string) (map[string]bool, error)
+}
+
+// SummaryReader reads a workflow's summary fields without template definitions.
+type SummaryReader interface {
+	GetSummary(ctx context.Context, ref Ref) (Summary, error)
+}
+
+// NodesReader reads only a workflow's identity and node map (for pod-to-step labels).
+type NodesReader interface {
+	GetNodes(ctx context.Context, ref Ref) (Workflow, error)
 }

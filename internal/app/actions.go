@@ -97,26 +97,39 @@ func (m *Root) startAction(req core.ActionRequest) tea.Cmd {
 	}
 }
 
+// getSummary reads a workflow's summary via SummaryReader when available,
+// falling back to Reader.Get.
+func getSummary(ctx context.Context, reader core.Reader, ref core.Ref) (core.Summary, error) {
+	if sr, ok := reader.(core.SummaryReader); ok {
+		return sr.GetSummary(ctx, ref)
+	}
+	wf, err := reader.Get(ctx, ref)
+	if err != nil {
+		return core.Summary{}, err
+	}
+	return wf.Summary, nil
+}
+
 // run preflights one request, sends it exactly once and reads it back. It is
 // a whole single action and one step of a bulk one.
 func (x actionExec) run(ctx context.Context, req core.ActionRequest) (core.ActionResult, error) {
 	// A failure before the send changed nothing, so the outcome is refused.
-	actual, err := x.reader.Get(ctx, req.Ref)
+	actual, err := getSummary(ctx, x.reader, req.Ref)
 	if err != nil {
 		return refusedAction(req), err
 	}
-	if err := req.Validate(actual.Summary.Ref); err != nil {
+	if err := req.Validate(actual.Ref); err != nil {
 		return refusedAction(req), err
 	}
-	if !req.Action.AppliesTo(actual.Summary) {
-		return refusedAction(req), &core.NotApplicableError{Action: req.Action, Phase: actual.Summary.Phase}
+	if !req.Action.AppliesTo(actual) {
+		return refusedAction(req), &core.NotApplicableError{Action: req.Action, Phase: actual.Phase}
 	}
 	result, err := x.actioner.Execute(ctx, req) // exactly one call
 	if err != nil || result.Outcome == core.ActionUnknown {
 		// An ambiguous send is never repeated. The outcome stays UNKNOWN whatever
 		// this read finds.
-		if inspected, inspectErr := x.reader.Get(ctx, req.Ref); inspectErr == nil {
-			result.Workflow = &inspected
+		if inspected, inspectErr := getSummary(ctx, x.reader, req.Ref); inspectErr == nil {
+			result.Workflow = &core.Workflow{Summary: inspected}
 		}
 		result.Action, result.Target = req.Action, req.Ref
 		result.Outcome = core.ActionUnknown
@@ -131,7 +144,7 @@ func (x actionExec) run(ctx context.Context, req core.ActionRequest) (core.Actio
 	if result.Affected != nil {
 		ref = *result.Affected
 	}
-	wf, settled, readErr := readBack(ctx, x.reader, ref, req.Action)
+	summary, settled, readErr := readBack(ctx, x.reader, ref, req.Action)
 	if readErr != nil {
 		result.Outcome = core.ActionAccepted
 		return result, readErr
@@ -139,7 +152,7 @@ func (x actionExec) run(ctx context.Context, req core.ActionRequest) (core.Actio
 	// A read after a delete finds at most the archived copy, whose phase would
 	// mislead.
 	if req.Action != core.ActionDelete {
-		result.Workflow = &wf
+		result.Workflow = &core.Workflow{Summary: summary}
 	}
 	if settled {
 		result.Outcome = core.ActionConfirmed
@@ -208,68 +221,68 @@ var (
 //   - stop, terminate: the workflow has reached a terminal phase.
 //   - resubmit: the new workflow exists.
 //   - delete: a read of the workflow answers not found.
-func readBack(ctx context.Context, reader core.Reader, ref core.Ref, action core.Action) (wf core.Workflow, settled bool, err error) {
+func readBack(ctx context.Context, reader core.Reader, ref core.Ref, action core.Action) (s core.Summary, settled bool, err error) {
 	if action == core.ActionDelete {
 		return observeUntil(ctx, reader, ref, nil)
 	}
-	wf, err = reader.Get(ctx, ref)
+	s, err = getSummary(ctx, reader, ref)
 	if err != nil {
-		return core.Workflow{}, false, err
+		return core.Summary{}, false, err
 	}
 	switch action {
 	case core.ActionStop, core.ActionTerminate:
-		return observeUntil(ctx, reader, ref, &wf)
+		return observeUntil(ctx, reader, ref, &s)
 	case core.ActionResume:
-		return wf, !wf.Summary.Suspended, nil
+		return s, !s.Suspended, nil
 	case core.ActionSuspend:
-		return wf, wf.Summary.Suspended, nil
+		return s, s.Suspended, nil
 	case core.ActionRetry:
-		return wf, !terminalPhase(wf.Summary.Phase), nil
+		return s, !terminalPhase(s.Phase), nil
 	default:
 		// Resubmit reads back the new workflow, so finding it is the end state.
-		return wf, true, nil
+		return s, true, nil
 	}
 }
 
 // observeUntil polls ref inside the observation budget: for a terminal phase
 // when first is set, otherwise for a delete to read as not found. With the
 // archive enabled a deleted workflow still reads, so the delete ends ACCEPTED.
-func observeUntil(ctx context.Context, reader core.Reader, ref core.Ref, first *core.Workflow) (core.Workflow, bool, error) {
+func observeUntil(ctx context.Context, reader core.Reader, ref core.Ref, first *core.Summary) (core.Summary, bool, error) {
 	deleting := first == nil
-	done := func(wf core.Workflow) bool { return terminalPhase(wf.Summary.Phase) }
-	var wf core.Workflow
+	done := func(s core.Summary) bool { return terminalPhase(s.Phase) }
+	var s core.Summary
 	if deleting {
-		next, err := reader.Get(ctx, ref)
+		next, err := getSummary(ctx, reader, ref)
 		if isNotFound(err) {
-			return core.Workflow{}, true, nil
+			return core.Summary{}, true, nil
 		}
 		if err != nil {
-			return core.Workflow{}, false, err
+			return core.Summary{}, false, err
 		}
-		wf = next
-		done = func(core.Workflow) bool { return false }
+		s = next
+		done = func(core.Summary) bool { return false }
 	} else {
-		wf = *first
+		s = *first
 	}
-	for i := 0; i < stopObservationAttempts && !done(wf); i++ {
+	for i := 0; i < stopObservationAttempts && !done(s); i++ {
 		timer := time.NewTimer(stopObservationInterval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			// Cancellation says nothing about the workflow.
-			return wf, false, nil
+			return s, false, nil
 		case <-timer.C:
 		}
-		next, getErr := reader.Get(ctx, ref)
+		next, getErr := getSummary(ctx, reader, ref)
 		if deleting && isNotFound(getErr) {
-			return core.Workflow{}, true, nil
+			return core.Summary{}, true, nil
 		}
 		if getErr != nil {
-			return wf, false, getErr
+			return s, false, getErr
 		}
-		wf = next
+		s = next
 	}
-	return wf, done(wf), nil
+	return s, done(s), nil
 }
 
 // isNotFound reports whether the server said the workflow does not exist.
@@ -312,10 +325,36 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 	}
 	m.flash = joinFlash(m.actionView.OutcomeLine(), warning)
 	m.actionView.Close()
-	// A deleted workflow has no detail left, so the reader returns to the list.
-	if msg.Result.Action == core.ActionDelete && m.route == RouteDetail {
-		m.actionFromMarks = false
-		return m.back()
+	// A deleted workflow has no detail left, so evict it and return to the list.
+	if msg.Result.Action == core.ActionDelete {
+		m.detailCache.deleteUID(msg.Result.Target.UID)
+		m.logCache.deleteUID(msg.Result.Target.UID)
+		if msg.Result.Outcome == core.ActionConfirmed {
+			for i := range m.listState.items {
+				if m.listState.items[i].Ref.UID == msg.Result.Target.UID {
+					m.listState.items = append(m.listState.items[:i], m.listState.items[i+1:]...)
+					m.listView.SetItems(m.listState.items, m.deps.clock.Now())
+					break
+				}
+			}
+			// Cancel any pre-delete list request so its older snapshot cannot restore the row.
+			if m.listState.loading {
+				m.cancelInflight("list")
+				m.listState.requestID = m.ids.newID()
+				m.listState.loading = false
+			}
+		}
+		if m.route == RouteDetail {
+			m.actionFromMarks = false
+			cmd := m.back()
+			if msg.Result.Outcome != core.ActionConfirmed && cmd == nil && !m.listState.loading && !terminalWatchMode(m.watchMode) {
+				return m.startListGeneration()
+			}
+			return cmd
+		}
+	}
+	if msg.Result.Action == core.ActionRetry {
+		m.logCache.deleteUID(msg.Result.Target.UID)
 	}
 	// A resubmit opens the workflow it started.
 	if next := msg.Result.Affected; (msg.Result.Action == core.ActionResubmit || msg.Result.Action == core.ActionSubmit) && next != nil && next.UID != "" && *next != msg.Result.Target {

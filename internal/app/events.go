@@ -58,9 +58,10 @@ type eventStream struct {
 
 // eventsSession is the events being streamed for one workflow.
 type eventsSession struct {
-	ref     core.Ref
-	active  bool
-	streams [eventStreamCount]eventStream
+	ref         core.Ref
+	active      bool
+	podSelector string
+	streams     [eventStreamCount]eventStream
 }
 
 type eventsMsg struct {
@@ -97,8 +98,19 @@ func (m *Root) syncEvents() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	podSelector := m.podEventFieldSelector(intent.Ref)
 	if m.events.active && m.events.ref == intent.Ref {
-		return nil
+		// Only restart when widening from a single pod back to all pods; keep
+		// an already-broad stream running when a workflow finishes.
+		if m.events.podSelector == podSelector || podSelector != "involvedObject.kind=Pod" || m.deps.eventWatcher == nil {
+			return nil
+		}
+		m.events.podSelector = podSelector
+		m.events.streams[eventStreamPods].rv = ""
+		m.events.streams[eventStreamPods].retries = 0
+		cmd := m.startEventStream(eventStreamPods)
+		m.reportEvents()
+		return cmd
 	}
 	// Keep attempts distinct so replies from paused streams remain stale.
 	var kept [eventStreamCount]eventStream
@@ -106,9 +118,12 @@ func (m *Root) syncEvents() tea.Cmd {
 		for i, st := range m.events.streams {
 			kept[i] = eventStream{rv: st.rv, attempt: st.attempt}
 		}
+		if m.events.podSelector != podSelector {
+			kept[eventStreamPods].rv = ""
+		}
 	}
 	m.stopEvents()
-	m.events = eventsSession{ref: intent.Ref, active: true, streams: kept}
+	m.events = eventsSession{ref: intent.Ref, active: true, podSelector: podSelector, streams: kept}
 	if m.deps.eventWatcher == nil {
 		for i := range m.events.streams {
 			m.events.streams[i].state = eventStopped
@@ -157,7 +172,7 @@ func (m *Root) startEventStream(i int) tea.Cmd {
 	case eventStreamWorkflow:
 		req.FieldSelector = "involvedObject.kind=Workflow,involvedObject.name=" + ref.Name
 	default:
-		req.FieldSelector = "involvedObject.kind=Pod"
+		req.FieldSelector = m.podEventFieldSelector(ref)
 	}
 	watcher := m.deps.eventWatcher
 	ch := make(chan any, eventQueueCap)
@@ -342,4 +357,28 @@ func (m *Root) reportEvents() {
 	default:
 		m.detailView.SetEventsStatus("live", false)
 	}
+}
+
+// podEventFieldSelector narrows the pod event stream to a single pod name when
+// the loaded workflow is finished and ran exactly one pod.
+func (m *Root) podEventFieldSelector(ref core.Ref) string {
+	wf := m.detailState.workflow
+	if wf.Summary.Ref != ref || !wf.NodesAvailable || !core.FinishedPhase(wf.Summary.Phase) {
+		return "involvedObject.kind=Pod"
+	}
+	pod := ""
+	for _, n := range wf.Nodes {
+		if n.PodName == "" {
+			continue
+		}
+		if pod == "" {
+			pod = n.PodName
+		} else if pod != n.PodName {
+			return "involvedObject.kind=Pod"
+		}
+	}
+	if pod == "" {
+		return "involvedObject.kind=Pod"
+	}
+	return "involvedObject.kind=Pod,involvedObject.name=" + pod
 }

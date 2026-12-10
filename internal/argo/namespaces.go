@@ -84,26 +84,49 @@ func (c *Client) ListNamespaces(ctx context.Context) ([]string, string, error) {
 	return out, "read from the workflows this token can see", nil
 }
 
-// serverScope is managedNamespace asked once per client. A server's managed
-// namespace is fixed when it starts, and the cluster-wide list consults it
-// on every poll, so repeating the request would double the poll's cost for
-// an answer that cannot change. Only a successful answer is kept.
+// serverScope is managedNamespace asked once per client, deduplicating
+// concurrent lookups so WarmScope and an immediate list share one request.
 func (c *Client) serverScope(ctx context.Context) (string, error) {
-	c.scopeMu.Lock()
-	if c.scopeKnown {
-		ns := c.scopeNS
+	for {
+		c.scopeMu.Lock()
+		if c.scopeKnown {
+			ns := c.scopeNS
+			c.scopeMu.Unlock()
+			return ns, nil
+		}
+		if wait := c.scopeWait; wait != nil {
+			c.scopeMu.Unlock()
+			select {
+			case <-wait:
+				c.scopeMu.Lock()
+				known, ns, err := c.scopeKnown, c.scopeNS, c.scopeErr
+				c.scopeMu.Unlock()
+				if known {
+					return ns, nil
+				}
+				return "", err
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		wait := make(chan struct{})
+		c.scopeWait = wait
 		c.scopeMu.Unlock()
+
+		ns, err := c.managedNamespace(ctx)
+		c.scopeMu.Lock()
+		c.scopeErr = err
+		if err == nil {
+			c.scopeKnown, c.scopeNS = true, ns
+		}
+		c.scopeWait = nil
+		close(wait)
+		c.scopeMu.Unlock()
+		if err != nil {
+			return "", err
+		}
 		return ns, nil
 	}
-	c.scopeMu.Unlock()
-	ns, err := c.managedNamespace(ctx)
-	if err != nil {
-		return "", err
-	}
-	c.scopeMu.Lock()
-	c.scopeKnown, c.scopeNS = true, ns
-	c.scopeMu.Unlock()
-	return ns, nil
 }
 
 // WarmScope caches a successful scope lookup for later lists and namespace pickers.

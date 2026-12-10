@@ -68,13 +68,13 @@ func TestListRepliesThatAreDropped(t *testing.T) {
 		msg  func(m *Root) listLoadedMsg
 	}{
 		{"old connection", func(m *Root) listLoadedMsg {
-			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen - 1, Sel: m.selGen}, Page: core.Page{Items: ghost}, Done: true}
+			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen - 1, List: m.listGen}, Page: core.Page{Items: ghost}, Done: true}
 		}},
-		{"other selection", func(m *Root) listLoadedMsg {
-			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen + 1}, Page: core.Page{Items: ghost}, Done: true}
+		{"other list scope", func(m *Root) listLoadedMsg {
+			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen, List: m.listGen + 1}, Page: core.Page{Items: ghost}, Done: true}
 		}},
 		{"canceled", func(m *Root) listLoadedMsg {
-			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Page: core.Page{Items: ghost}, Done: true, Canceled: true}
+			return listLoadedMsg{genStamp: genStamp{Conn: m.connGen, List: m.listGen}, Page: core.Page{Items: ghost}, Done: true, Canceled: true}
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

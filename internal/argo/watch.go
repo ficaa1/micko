@@ -32,11 +32,34 @@ type watchErrorObject struct {
 	Reason  string `json:"reason"`
 }
 
+// watchFields projects the fields the workflow watch consumes, matching the
+// list summary plus status.nodes for Suspend gate detection.
+var watchFields = strings.Join([]string{
+	"result.type",
+	"result.object.metadata.name",
+	"result.object.metadata.namespace",
+	"result.object.metadata.uid",
+	"result.object.metadata.resourceVersion",
+	"result.object.metadata.labels",
+	"result.object.metadata.annotations",
+	"result.object.metadata.creationTimestamp",
+	"result.object.spec.suspend",
+	"result.object.spec.arguments.parameters",
+	"result.object.status.phase",
+	"result.object.status.message",
+	"result.object.status.startedAt",
+	"result.object.status.finishedAt",
+	"result.object.status.progress",
+	"result.object.status.estimatedDuration",
+	"result.object.status.nodes",
+}, ",")
+
 // Watch implements the Argo workflow-events stream. It emits accepted events
 // serially and never retries, reconnects, or relists.
 func (c *Client) Watch(ctx context.Context, req core.WatchRequest, cb func(core.WatchEvent) error) error {
 	path := "/api/v1/workflow-events/" + url.PathEscape(req.Namespace)
 	query := url.Values{}
+	query.Set("fields", watchFields)
 	if req.ResourceVersion != "" {
 		query.Set("listOptions.resourceVersion", req.ResourceVersion)
 	}

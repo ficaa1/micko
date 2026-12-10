@@ -2,12 +2,17 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"charm.land/bubbletea/v2"
 
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/ui/namespaces"
 )
+
+// namespaceCacheTTL bounds how long discovered namespaces are reused before
+// the picker triggers another cluster-wide workflow scan.
+const namespaceCacheTTL = time.Minute
 
 // namespacesLoadedMsg carries the candidate names into the update loop.
 type namespacesLoadedMsg struct {
@@ -39,6 +44,13 @@ func (m *Root) openNamespacePicker() tea.Cmd {
 	if m.deps.nsLister == nil {
 		m.nsView.SetNames(nil, "no namespace list from this server; type one", m.nsSeed)
 		return nil
+	}
+	if len(m.nsDiscovered) > 0 {
+		m.nsView.SetNames(m.nsDiscovered, m.nsDiscoveredNote, m.nsSeed)
+		if !m.nsDiscoveredAt.IsZero() && m.deps.clock.Now().Sub(m.nsDiscoveredAt) < namespaceCacheTTL {
+			return nil
+		}
+		return m.fetchNamespaces()
 	}
 	m.nsView.SetLoading()
 	return m.fetchNamespaces()
@@ -79,6 +91,8 @@ func (m *Root) handleNamespacesLoaded(msg namespacesLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.nsDiscovered = append([]string{}, msg.Names...)
+	m.nsDiscoveredNote = msg.Note
+	m.nsDiscoveredAt = m.deps.clock.Now()
 	m.nsView.SetNames(msg.Names, msg.Note, m.nsSeed)
 	return nil
 }

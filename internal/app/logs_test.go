@@ -223,3 +223,109 @@ func TestLeavingTheLogsCancelsTheStream(t *testing.T) {
 	}
 	waitFor(t, "the stream to be canceled", func() bool { return f.StreamCancelCount() > 0 })
 }
+
+// Completed logs of finished nodes are cached by pod, container and timestamps
+// choice; running nodes, r refresh and scope changes bypass or clear the cache.
+func TestNodeLogCache(t *testing.T) {
+	wf := workflowFixture("wf-1")
+	wf.Summary.Phase = "Running"
+	wf.Summary.ResourceVersion = "10"
+	wf.NodesAvailable = true
+	wf.Nodes = map[string]core.Node{
+		"n-done": {ID: "n-done", DisplayName: "step-done", Type: "Pod", Phase: "Succeeded", PodName: "wf-1-done"},
+		"n-run":  {ID: "n-run", DisplayName: "step-run", Type: "Pod", Phase: "Running", PodName: "wf-1-run"},
+	}
+	rl := &requestLog{}
+	f := fixtureReader(wf)
+	f.StreamHook = rl.hook
+	f.StreamSequence = []core.LogRecord{
+		{Content: "hello", PodName: "wf-1-done", Container: "main"},
+		{Content: "world", PodName: "wf-1-done", Container: "main"},
+	}
+	m := testRoot(t, f)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.listState.items = []core.Summary{wf.Summary}
+	deliver(m, m.openWorkflow(wf.Summary.Ref))
+
+	// First open streams; reopening the finished node hits the cache.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	if got := len(rl.all()); got != 1 {
+		t.Fatalf("first open streams = %d, want 1", got)
+	}
+	m.Update(BackMsg{})
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	if got := len(rl.all()); got != 1 {
+		t.Fatalf("cached reopen streams = %d, want 1", got)
+	}
+	if m.logState.received != 2 || !strings.Contains(strings.Join(m.logsView.RawLines(), "\n"), "hello") {
+		t.Fatalf("cached view missing records: received=%d lines=%v", m.logState.received, m.logsView.RawLines())
+	}
+
+	// Toggling timestamps misses on the new variant, then hits when toggling back
+	// and ignores any late records or cancellation from the replaced stream.
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	deliver(m, cmd)
+	if got := len(rl.all()); got != 2 {
+		t.Fatalf("timestamps on streams = %d, want 2", got)
+	}
+	oldID := m.logState.streamID
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	deliver(m, cmd)
+	if got := len(rl.all()); got != 2 {
+		t.Fatalf("timestamps off cache hit streams = %d, want 2", got)
+	}
+	if m.logState.streamID == oldID {
+		t.Fatal("cached reopen kept the previous stream ID")
+	}
+	m.Update(logRecordMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, RequestID: oldID, Done: true, Canceled: true})
+	if m.logState.canceled {
+		t.Fatal("late cancellation from replaced stream marked cached reopen canceled")
+	}
+
+	// Explicit r drops the cached entry and streams fresh.
+	deliver(m, keys(m, "r"))
+	if got := len(rl.all()); got != 3 {
+		t.Fatalf("r refresh streams = %d, want 3", got)
+	}
+
+	// Different container misses.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "wait"}))
+	if got := len(rl.all()); got != 4 {
+		t.Fatalf("different container streams = %d, want 4", got)
+	}
+
+	// A running node is never cached.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}))
+	m.Update(BackMsg{})
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}))
+	if got := len(rl.all()); got != 6 {
+		t.Fatalf("running node streams = %d, want 6", got)
+	}
+
+	// A delayed old stream reply cannot repopulate the cache after invalidation.
+	m.logCache.deleteUID(wf.Summary.Ref.UID)
+	delayed := m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"})
+	staleID := m.logState.streamID
+	// Drain the command without applying it so the goroutine exits cleanly before invalidation.
+	runCmd(delayed)
+	m.logCache.deleteUID(wf.Summary.Ref.UID)
+	m.Update(logRecordMsg{
+		genStamp:  genStamp{Conn: m.connGen, Sel: m.selGen},
+		RequestID: staleID,
+		Records:   []core.LogRecord{{Content: "stale-attempt", PodName: "wf-1-done", Container: "main"}},
+		Done:      true,
+	})
+	if _, ok := m.logCache.get(logCacheKey{ref: wf.Summary.Ref, podName: "wf-1-done", container: "main"}); ok {
+		t.Fatal("delayed stream repopulated log cache after invalidation")
+	}
+
+	// Switching namespace clears the log cache.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	beforeReset := len(rl.all())
+	m.resetRoutes()
+	deliver(m, m.openWorkflow(wf.Summary.Ref))
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	if got := len(rl.all()); got != beforeReset+1 {
+		t.Fatalf("after resetRoutes streams = %d, want %d", got, beforeReset+1)
+	}
+}

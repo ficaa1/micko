@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ficaa1/micko/internal/core"
@@ -22,16 +23,16 @@ type listEnvelope struct {
 	Items []json.RawMessage `json:"items"`
 }
 
-// workflowLongEnvelope is the result wrapper some proto3 JSON deployments
-// add.
-type workflowLongEnvelope struct {
-	Result *rawWorkflow `json:"result"`
+// workflowBodyEnvelope decodes a bare workflow or a result-wrapped one in a
+// single pass over the JSON bytes.
+type workflowBodyEnvelope struct {
+	rawWorkflow
+	Result json.RawMessage `json:"result"`
 }
 
 // rawWorkflow carries the raw bytes of one workflow object plus typed
 // projection of the consumed fields. Unknown fields stay in Raw.
 type rawWorkflow struct {
-	Raw      json.RawMessage `json:"-"`
 	Metadata struct {
 		Name              string            `json:"name"`
 		Namespace         string            `json:"namespace"`
@@ -135,18 +136,16 @@ func decodeWorkflowDetail(body []byte) (core.Workflow, error) {
 }
 
 // decodeWorkflowBody decodes either a bare workflow object or (tolerated)
-// one wrapped inside a result field.
+// one wrapped inside a result field in a single pass for bare payloads.
 func decodeWorkflowBody(body, rawFor []byte) (core.Workflow, error) {
-	var wrapped workflowLongEnvelope
-	if err := json.Unmarshal(body, &wrapped); err == nil && wrapped.Result != nil {
-		return wfFromRaw(wrapped.Result.Raw, rawFor)
+	var env workflowBodyEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		return core.Workflow{}, fmt.Errorf("decode workflow: %w", err)
 	}
-	wf, err := decodeRawWorkflow(body)
-	if err != nil {
-		return core.Workflow{}, err
+	if trimmed := strings.TrimSpace(string(env.Result)); len(trimmed) > 0 && trimmed != "null" {
+		return wfFromRaw(env.Result, rawFor)
 	}
-	wf.Resource = json.RawMessage(append([]byte(nil), rawFor...))
-	return wf, nil
+	return workflowFromParsed(env.rawWorkflow, rawFor)
 }
 
 // decodeRawWorkflow unmarshals one workflow object's raw bytes into the
@@ -164,6 +163,10 @@ func wfFromRaw(raw json.RawMessage, rawForDetail []byte) (core.Workflow, error) 
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return core.Workflow{}, fmt.Errorf("decode workflow: %w", err)
 	}
+	return workflowFromParsed(w, rawForDetail)
+}
+
+func workflowFromParsed(w rawWorkflow, rawForDetail []byte) (core.Workflow, error) {
 	startedAt := w.Status.StartedAt
 	finishedAt := w.Status.FinishedAt
 	// Absent timestamps stay nil, never zero times.

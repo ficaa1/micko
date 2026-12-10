@@ -41,6 +41,22 @@ func TestNamespaceKeyOpensThePickerAndLoadsNames(t *testing.T) {
 	if v := screen(m); !strings.Contains(v, "  other-ns") || !strings.Contains(v, "* ns") {
 		t.Fatalf("the picker does not list both namespaces:\n%s", v)
 	}
+	// Reopening within the cache TTL shows cached names immediately without refetching.
+	keys(m, "esc")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if cmd != nil {
+		t.Fatal("reopening picker within TTL started an unnecessary fetch")
+	}
+	if v := screen(m); !strings.Contains(v, "  other-ns") {
+		t.Fatalf("cached picker lacks other-ns:\n%s", v)
+	}
+	// After the TTL elapses, reopening refreshes in the background.
+	keys(m, "esc")
+	m.deps.clock.(*testkit.FakeClock).Advance(namespaceCacheTTL)
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if cmd == nil {
+		t.Fatal("reopening picker after TTL did not refresh")
+	}
 }
 
 // A namespace switch discards stale replies and starts again on the list.

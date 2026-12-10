@@ -52,7 +52,7 @@ func TestResourceWriteSafety(t *testing.T) {
 	t.Run("lost response", func(t *testing.T) {
 		calls := 0
 		client := newTestClient(t, serve(t, func(http.ResponseWriter, *http.Request) {}))
-		client.http.Transport = resourceRoundTripFunc(func(*http.Request) (*http.Response, error) { calls++; return nil, errors.New("lost") })
+		client.unaryHTTP.Transport = resourceRoundTripFunc(func(*http.Request) (*http.Response, error) { calls++; return nil, errors.New("lost") })
 		result, err := client.ExecuteResourceAction(context.Background(), core.ResourceActionRequest{Resource: core.ResourceState{Kind: core.KindWorkflowTemplate, Ref: core.Ref{Namespace: "ns", Name: "template", UID: "uid"}}, Namespace: "ns", Action: core.ActionSubmit, Confirmation: core.Confirmation{Confirmed: true}})
 		if err == nil || result.Outcome != core.ActionUnknown || calls != 1 {
 			t.Fatalf("outcome=%s calls=%d err=%v", result.Outcome, calls, err)

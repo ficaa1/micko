@@ -76,22 +76,35 @@ func TestCronCommandShowsTheList(t *testing.T) {
 	}
 }
 
-// The cron list refreshes on the list's tick while it is the active route.
+// The cron list refreshes on the tick once its calm interval has elapsed, and
+// skips immediate refetches while its cached snapshot is fresh.
 func TestCronPolledOnTheTick(t *testing.T) {
 	m, rec := cronRoot(t)
+	clock := m.deps.clock.(*testkit.FakeClock)
 	before := rec.KindCalls
 	_, cmd := m.Update(tickMsg{})
 	deliver(m, cmd)
-	if rec.KindCalls != before+1 {
-		t.Fatalf("tick on the cron route listed cron workflows %d times, want 1", rec.KindCalls-before)
+	if rec.KindCalls != before {
+		t.Fatalf("tick polled immediately before calm interval elapsed: got %d extra calls", rec.KindCalls-before)
 	}
-	// Off the route the cron list is not polled.
+	clock.Advance(15 * time.Second)
+	_, cmd = m.Update(tickMsg{})
+	deliver(m, cmd)
+	if rec.KindCalls != before+1 {
+		t.Fatalf("tick after 15s listed cron workflows %d times, want 1", rec.KindCalls-before)
+	}
+	// Off the route the cron list is not polled, and returning while fresh reuses cache.
 	runLine(m, "wf")
 	before = rec.KindCalls
+	clock.Advance(5 * time.Second)
 	_, cmd = m.Update(tickMsg{})
 	deliver(m, cmd)
 	if rec.KindCalls != before {
 		t.Fatal("the cron list was polled from the workflow list")
+	}
+	runLine(m, "cron")
+	if rec.KindCalls != before {
+		t.Fatalf("returning to fresh cron list refetched %d times, want 0", rec.KindCalls-before)
 	}
 }
 

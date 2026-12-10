@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -99,6 +100,8 @@ func (m *Root) Adopt(c *Connection) {
 	m.deps.allNamespaces = false
 	m.listView.SetAllNamespaces(false)
 	m.nsDiscovered = nil
+	m.nsDiscoveredNote = ""
+	m.nsDiscoveredAt = time.Time{}
 	if c.Interval > 0 {
 		m.deps.interval = c.Interval
 	}
@@ -224,6 +227,8 @@ func (m *Root) resetRoutes() {
 	}
 	m.listState = listState{loading: true}
 	m.detailState = detailState{}
+	m.detailCache.clear()
+	m.logCache.clear()
 	m.logState = logState{}
 	m.logsView = nil
 	m.detailView = m.newDetailView()

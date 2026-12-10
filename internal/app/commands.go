@@ -90,10 +90,13 @@ func (p *requestIDProvider) newID() uint64 {
 // Each async command gets a context the root cancels on a generation bump or
 // route change, and stamps its reply so the root can drop stale results.
 
-// listCmd collects one full snapshot page by page.
+// listCmd collects one full snapshot page by page. When the reader supports
+// GateScanner, Suspend nodes are scanned once across all pages and only if
+// at least one workflow is incomplete.
 func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg {
 	return func() tea.Msg {
 		msg := listLoadedMsg{genStamp: g, RequestID: id}
+		scanner, hasScanner := d.reader.(core.GateScanner)
 		var items []core.Summary
 		lastRV := ""
 		cont := ""
@@ -112,6 +115,7 @@ func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg
 				LabelSelector: d.labelSelector,
 				Continue:      cont,
 				Limit:         d.pageSize,
+				SkipGateScan:  hasScanner,
 			})
 			if err != nil {
 				if ctx.Err() != nil {
@@ -144,10 +148,39 @@ func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg
 				break
 			}
 		}
+		if hasScanner && hasUnmarkedIncomplete(items) {
+			suspended, err := scanner.SuspendedUIDs(ctx, d.listNamespace(), d.labelSelector)
+			if err != nil {
+				if ctx.Err() != nil {
+					msg.Canceled = true
+					return msg
+				}
+				ae := core.AsAPIError(err)
+				if ae == nil {
+					ae = core.WrapAPIError(core.ErrUnavailable, 0, "list failed: transport error", err)
+				}
+				msg.Err = ae
+				return msg
+			}
+			for i := range items {
+				if suspended[items[i].Ref.UID] {
+					items[i].Suspended = true
+				}
+			}
+		}
 		msg.Page = core.Page{Items: items, ResourceVersion: lastRV}
 		msg.Done = true
 		return msg
 	}
+}
+
+func hasUnmarkedIncomplete(items []core.Summary) bool {
+	for _, it := range items {
+		if !core.FinishedPhase(it.Phase) && !it.Suspended {
+			return true
+		}
+	}
+	return false
 }
 
 // detailCmd fetches one workflow detail. The UID keeps a same-name replacement
@@ -169,11 +202,19 @@ func (d deps) detailCmd(ctx context.Context, g genStamp, id uint64, ref core.Ref
 	}
 }
 
-// logSourcesCmd reads one workflow and answers with its pod-to-step map. On
-// failure it reports nothing and the log pane keeps pod names.
+// logSourcesCmd reads one workflow's node map and answers with its pod-to-step
+// map. On failure it reports nothing and the log pane keeps pod names.
 func (d deps) logSourcesCmd(ctx context.Context, g genStamp, id uint64, ref core.Ref) func() tea.Msg {
 	return func() tea.Msg {
-		wf, err := d.reader.Get(ctx, ref)
+		var (
+			wf  core.Workflow
+			err error
+		)
+		if nr, ok := d.reader.(core.NodesReader); ok {
+			wf, err = nr.GetNodes(ctx, ref)
+		} else {
+			wf, err = d.reader.Get(ctx, ref)
+		}
 		if err != nil || wf.Summary.Ref.UID != ref.UID || !wf.NodesAvailable {
 			return logSourcesMsg{genStamp: g, RequestID: id, Ref: ref}
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -137,10 +138,20 @@ func (m *Root) handleWatchedTick(msg watchedTickMsg) tea.Cmd {
 	m.watchedArmed = true
 	reader, gen := m.deps.reader, m.watchedGen
 	return func() tea.Msg {
+		const maxWorkers = 4
+		sem := make(chan struct{}, maxWorkers)
+		var wg sync.WaitGroup
 		for i := range reads {
-			wf, err := reader.Get(context.Background(), reads[i].ref)
-			reads[i].summary, reads[i].err = wf.Summary, err
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				s, err := getSummary(context.Background(), reader, reads[idx].ref)
+				reads[idx].summary, reads[idx].err = s, err
+			}(i)
 		}
+		wg.Wait()
 		return watchedLoadedMsg{gen: gen, results: reads}
 	}
 }

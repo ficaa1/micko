@@ -69,6 +69,7 @@ type BackMsg struct{}
 // its reply can be checked for staleness.
 type genStamp struct {
 	Conn    int
+	List    int
 	Sel     int
 	Attempt uint64
 }

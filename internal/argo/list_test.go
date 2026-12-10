@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,6 +135,40 @@ func TestListMarksSuspendedWorkflows(t *testing.T) {
 			}
 		})
 	}
+	t.Run("finished page skips gate scan", func(t *testing.T) {
+		var scans int
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if isGateScan(r) {
+				scans++
+				serveNoGates(w)
+				return
+			}
+			_, _ = io.WriteString(w, `{"metadata":{},"items":[{"metadata":{"name":"done","namespace":"ns","uid":"u1"},"status":{"phase":"Succeeded"}}]}`)
+		})
+		if _, err := newTestClient(t, srv).List(context.Background(), core.Query{Namespace: "ns"}); err != nil {
+			t.Fatal(err)
+		}
+		if scans != 0 {
+			t.Fatalf("gate scans on finished page = %d, want 0", scans)
+		}
+	})
+	t.Run("SkipGateScan omits per-page scan", func(t *testing.T) {
+		var scans int
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if isGateScan(r) {
+				scans++
+				serveNoGates(w)
+				return
+			}
+			_, _ = io.WriteString(w, `{"metadata":{},"items":[{"metadata":{"name":"run","namespace":"ns","uid":"u1"},"status":{"phase":"Running"}}]}`)
+		})
+		if _, err := newTestClient(t, srv).List(context.Background(), core.Query{Namespace: "ns", SkipGateScan: true}); err != nil {
+			t.Fatal(err)
+		}
+		if scans != 0 {
+			t.Fatalf("gate scans with SkipGateScan = %d, want 0", scans)
+		}
+	})
 }
 
 func contains(ss []string, s string) bool {
@@ -270,6 +306,56 @@ func TestServerScopeIsAskedOnce(t *testing.T) {
 				t.Errorf("the lists asked the scope %d times, want %d", asked, c.want)
 			}
 		})
+	}
+	t.Run("concurrent callers share one lookup", func(t *testing.T) {
+		var asked atomic.Int32
+		gate := make(chan struct{})
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/info" {
+				asked.Add(1)
+				<-gate
+				_, _ = io.WriteString(w, `{"managedNamespace":"argo"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"metadata":{},"items":[]}`)
+		})
+		cl := newTestClient(t, srv)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ns, err := cl.serverScope(context.Background())
+				if err != nil || ns != "argo" {
+					t.Errorf("serverScope = %q, %v", ns, err)
+				}
+			}()
+		}
+		close(gate)
+		wg.Wait()
+		if got := asked.Load(); got != 1 {
+			t.Fatalf("concurrent /api/v1/info calls = %d, want 1", got)
+		}
+	})
+}
+
+// GetSummary and GetNodes send field projections that exclude template specs.
+func TestProjectedSummaryAndNodesRequests(t *testing.T) {
+	var fields []string
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		fields = append(fields, r.URL.Query().Get("fields"))
+		_, _ = io.WriteString(w, `{"metadata":{"name":"wf","namespace":"ns","uid":"u1"},"status":{"phase":"Running","nodes":{"n1":{"id":"n1","displayName":"step","type":"Pod","phase":"Running"}}}}`)
+	})
+	cl := newTestClient(t, srv)
+	ref := core.Ref{Namespace: "ns", Name: "wf", UID: "u1"}
+	if s, err := cl.GetSummary(context.Background(), ref); err != nil || s.Phase != "Running" {
+		t.Fatalf("GetSummary = %+v, %v", s, err)
+	}
+	if wf, err := cl.GetNodes(context.Background(), ref); err != nil || !wf.NodesAvailable || len(wf.Nodes) != 1 {
+		t.Fatalf("GetNodes = %+v, %v", wf, err)
+	}
+	if len(fields) != 2 || fields[0] != summaryFields || fields[1] != nodesFields {
+		t.Fatalf("fields = %q, want [%q %q]", fields, summaryFields, nodesFields)
 	}
 }
 
