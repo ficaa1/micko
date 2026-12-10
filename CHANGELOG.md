@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Logs for finished steps now open from cache while the workflow is still
+  running.
+
 ## 0.9.2
 
 - micko needs at least 60 columns and 12 rows. A smaller terminal shows

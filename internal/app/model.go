@@ -343,6 +343,7 @@ type logState struct {
 	// logs view, which bounds them.
 	received int
 	running  bool
+	follow   bool
 	lastErr  error
 	canceled bool
 	// archived marks a stream of an archived run's logs, whose pods are
@@ -1276,6 +1277,8 @@ func (m *Root) detailSummary() string {
 func (m *Root) logSummary() string {
 	st := m.logState
 	switch {
+	case st.running && !st.follow:
+		return "loading logs for " + st.ref.Name + " (" + plural(st.received, "record") + ")..."
 	case st.running:
 		return "streaming " + st.ref.Name + " (" + plural(st.received, "record") + ")..."
 	case st.canceled:
@@ -1426,7 +1429,8 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 	m.logsView.SetPipeCommand(m.pipeCommand)
 	m.logsView.KeepViewPrefs(prev)
 	ts := m.logsView.Timestamps()
-	if useCache && msg.PodName != "" && m.nodeLogImmutable(msg.Ref, msg.PodName, archived) {
+	immutable := m.nodeLogImmutable(msg.Ref, msg.PodName, archived)
+	if useCache && immutable {
 		key := logCacheKey{ref: msg.Ref, podName: msg.PodName, container: msg.Container, timestamps: ts}
 		if recs, ok := m.logCache.get(key); ok {
 			m.cancelInflight("logs")
@@ -1455,7 +1459,7 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 		archived:     archived,
 		captureEpoch: m.logCache.epoch,
 	}
-	stream := m.startLogStream(msg)
+	stream := m.startLogStream(msg, !immutable)
 	m.beginSpan("first_log", "logs")
 	return tea.Batch(stream, m.startLogSources(msg))
 }
@@ -1490,30 +1494,23 @@ func (m *Root) nodeLogImmutable(ref core.Ref, podName string, archived bool) boo
 	if archived {
 		return true
 	}
-	listKnown, listFinished := false, false
-	listRV := ""
+	listKnown := false
 	for _, it := range m.listState.items {
 		if it.Ref.UID == ref.UID {
+			if core.FinishedPhase(it.Phase) {
+				return true
+			}
 			listKnown = true
-			listFinished = core.FinishedPhase(it.Phase)
-			listRV = it.ResourceVersion
 			break
 		}
-	}
-	if listKnown && listFinished {
-		return true
 	}
 	wf, ok := m.workflowFor(ref)
 	if !ok {
 		return false
 	}
-	if !listKnown && core.FinishedPhase(wf.Summary.Phase) {
-		return true
-	}
-	// If the list reports a newer version of a running workflow than detail
-	// holds, wait until detail catches up so a retried pod is never stale.
-	if listKnown && !listFinished && listRV != "" && wf.Summary.ResourceVersion != "" && listRV != wf.Summary.ResourceVersion {
-		return false
+	if core.FinishedPhase(wf.Summary.Phase) {
+		// An unfinished list row can be from a retry after this detail loaded.
+		return !listKnown
 	}
 	matched := false
 	for _, n := range wf.Nodes {
@@ -1590,7 +1587,8 @@ func (m *Root) reopenLogs(msg logs.TimestampsIntent) tea.Cmd {
 	m.logState.captureBytes = 0
 	m.logState.captureOverflow = false
 	m.logState.captureEpoch = m.logCache.epoch
-	if pod != "" && m.nodeLogImmutable(msg.Ref, pod, m.logState.archived) {
+	immutable := m.nodeLogImmutable(msg.Ref, pod, m.logState.archived)
+	if immutable {
 		key := logCacheKey{ref: msg.Ref, podName: pod, container: container, timestamps: ts}
 		if recs, ok := m.logCache.get(key); ok {
 			m.cancelInflight("logs")
@@ -1603,7 +1601,7 @@ func (m *Root) reopenLogs(msg logs.TimestampsIntent) tea.Cmd {
 		}
 	}
 	m.logState.running = true
-	return m.startLogStream(OpenLogsMsg{Ref: msg.Ref, PodName: pod, Container: container})
+	return m.startLogStream(OpenLogsMsg{Ref: msg.Ref, PodName: pod, Container: container}, !immutable)
 }
 
 // startListGeneration cancels any running list and starts a fresh collection.
@@ -1642,23 +1640,25 @@ func (m *Root) startDetailFetch() tea.Cmd {
 	return m.deps.detailCmd(ctx, g, id, m.selection)
 }
 
-// startLogStream starts a log stream for msg.
-func (m *Root) startLogStream(msg OpenLogsMsg) tea.Cmd {
+func (m *Root) startLogStream(msg OpenLogsMsg, follow bool) tea.Cmd {
 	m.cancelInflight("logs")
 	ctx, cancel := context.WithCancel(context.Background())
 	g := genStamp{Conn: m.connGen, Sel: m.selGen}
 	id := m.ids.newID()
 	m.setInflight("logs", id, cancel)
 	m.logState.streamID = id
+	m.logState.follow = follow
+	phase := logs.PhaseLoading
+	if follow {
+		phase = logs.PhaseStreaming
+	}
+	m.logsView.SetPhase(phase)
 	req := core.LogRequest{
-		Ref:       msg.Ref,
-		PodName:   msg.PodName,
-		Container: msg.Container,
-		// Follow keeps the stream open while the pod runs; the server ends it when
-		// the pod finishes, and back() cancels it.
-		Follow: true,
-		// The pane owns the timestamps choice and keeps it across a container switch.
-		Timestamps: m.logsView != nil && m.logsView.Timestamps(),
+		Ref:        msg.Ref,
+		PodName:    msg.PodName,
+		Container:  msg.Container,
+		Follow:     follow,
+		Timestamps: m.logsView.Timestamps(),
 	}
 	return m.deps.streamLogsCmd(ctx, g, id, req)
 }

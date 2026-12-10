@@ -25,8 +25,10 @@ import (
 type Phase int
 
 const (
-	// PhaseStreaming: a stream is open or being opened. A pane starts here.
+	// PhaseStreaming: a followed stream is open or being opened.
 	PhaseStreaming Phase = iota
+	// PhaseLoading: a finite stream is open or being opened.
+	PhaseLoading
 	// PhasePaused: collection continues upstream, viewport is frozen.
 	PhasePaused
 	// PhaseEnded: clean end-of-stream.
@@ -41,6 +43,8 @@ const (
 // styling — color is never the only carrier).
 func (p Phase) String() string {
 	switch p {
+	case PhaseLoading:
+		return "LOADING"
 	case PhasePaused:
 		return "PAUSED"
 	case PhaseEnded:
@@ -334,21 +338,11 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 	lk, nk, gk := shared.Keys.Logs, shared.Keys.Nav, shared.Keys.Global
 	switch {
 	case lk.Pause.Matches(key):
-		// Space pauses autoscroll. Pure state change: the
-		// viewport freezes; collection upstream keeps flowing into the
-		// bounded buffer (pause never grows memory unboundedly).
-		m.paused = true
-		m.follow = false
-		// Freeze the window at the currently visible rows: while paused,
-		// the same rows stay visible when new lines arrive.
+		m.pause()
 		m.bottom = m.bottomAt()
-		m.phase = PhasePaused
 		return nil
 	case lk.Follow.Matches(key):
-		m.paused = false
-		m.follow = true
-		m.bottom = -1 // re-pin to tail on next render
-		m.phase = PhaseStreaming
+		m.followTail()
 		return nil
 	case lk.Search.Matches(key):
 		// `/` focuses retained-buffer search.
@@ -385,10 +379,7 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 	case nk.Bottom.Matches(key):
 		// Jump to the newest line and start following again: reaching the
 		// bottom of a live log is a request to keep watching it.
-		m.paused = false
-		m.follow = true
-		m.bottom = -1
-		m.phase = PhaseStreaming
+		m.followTail()
 		return nil
 	case nk.Top.Matches(key):
 		m.jumpToTop()
@@ -456,7 +447,6 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		m.buf.PushMarker(kind, m.podName, m.container)
 		m.invalidateLocked()
 		m.mu.Unlock()
-		m.phase = PhaseStreaming
 		m.errText = ""
 		intent := TimestampsIntent{Ref: m.ref, PodName: m.podName, Container: m.container, On: m.timestamps}
 		return func() tea.Msg { return intent }
@@ -464,6 +454,23 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		// Everything else (q, ?, ...) belongs to the root:
 		// the child must not shadow global keys.
 		return nil
+	}
+}
+
+func (m *Model) pause() {
+	m.paused = true
+	m.follow = false
+	if m.phase == PhaseStreaming {
+		m.phase = PhasePaused
+	}
+}
+
+func (m *Model) followTail() {
+	m.paused = false
+	m.follow = true
+	m.bottom = -1
+	if m.phase == PhasePaused {
+		m.phase = PhaseStreaming
 	}
 }
 
@@ -647,9 +654,7 @@ func (m *Model) jumpToHit(delta int) {
 		next = ((next+delta)%n + n) % n
 		if row := m.hitRowAt(next); row >= 0 {
 			m.curHit = next
-			m.follow = false
-			m.paused = true
-			m.phase = PhasePaused
+			m.pause()
 			// Park the hit one line above the bottom edge where there is room,
 			// so the lines after it are visible too.
 			m.bottom = m.clampBottomRaw(row + 1)
@@ -740,7 +745,6 @@ func (m *Model) handleContextKey(key string) tea.Cmd {
 		m.podName = strings.TrimSpace(m.podBuf)
 		m.container = container
 		m.bottom = -1
-		m.phase = PhaseStreaming
 		return func() tea.Msg {
 			return SwitchContextIntent{
 				Ref:       m.ref,

@@ -235,25 +235,41 @@ func TestNodeLogCache(t *testing.T) {
 		"n-done": {ID: "n-done", DisplayName: "step-done", Type: "Pod", Phase: "Succeeded", PodName: "wf-1-done"},
 		"n-run":  {ID: "n-run", DisplayName: "step-run", Type: "Pod", Phase: "Running", PodName: "wf-1-run"},
 	}
-	rl := &requestLog{}
-	f := fixtureReader(wf)
-	f.StreamHook = rl.hook
-	f.StreamSequence = []core.LogRecord{
-		{Content: "hello", PodName: "wf-1-done", Container: "main"},
-		{Content: "world", PodName: "wf-1-done", Container: "main"},
+	newCacheRoot := func(t *testing.T, wf core.Workflow) (*Root, *requestLog) {
+		t.Helper()
+		rl := &requestLog{}
+		f := fixtureReader(wf)
+		f.StreamHook = rl.hook
+		f.StreamSequence = []core.LogRecord{{Content: "hello"}, {Content: "world"}}
+		m := testRoot(t, f)
+		m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		m.listState.items = []core.Summary{wf.Summary}
+		_, cmd := m.Update(OpenWorkflowMsg{Ref: wf.Summary.Ref})
+		deliver(m, cmd)
+		return m, rl
 	}
-	m := testRoot(t, f)
-	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	m.listState.items = []core.Summary{wf.Summary}
-	deliver(m, m.openWorkflow(wf.Summary.Ref))
+	finishedPod := OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}
+	m, rl := newCacheRoot(t, wf)
 
-	// First open streams; reopening the finished node hits the cache.
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
-	if got := len(rl.all()); got != 1 {
-		t.Fatalf("first open streams = %d, want 1", got)
+	_, cmd := m.Update(finishedPod)
+	if s := screen(m); !strings.Contains(s, "loading logs") || !strings.Contains(s, "[LOADING]") {
+		t.Errorf("finished pod should show loading before EOF:\n%s", s)
+	}
+	deliver(m, cmd)
+	if reqs := rl.all(); len(reqs) != 1 || reqs[0].Follow {
+		t.Errorf("first finished pod requests = %+v, want one with Follow=false", reqs)
+	}
+	for _, key := range []string{"space", "f", "G"} {
+		if cmd := keys(m, key); cmd != nil {
+			t.Errorf("%q asked for a new command after EOF", key)
+		}
+		if s := screen(m); !strings.Contains(s, "[ENDED]") || !strings.Contains(s, "stream ended (2 records)") {
+			t.Errorf("finished pod after %q should still show EOF:\n%s", key, s)
+		}
 	}
 	m.Update(BackMsg{})
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
+	_, cmd = m.Update(finishedPod)
+	deliver(m, cmd)
 	if got := len(rl.all()); got != 1 {
 		t.Fatalf("cached reopen streams = %d, want 1", got)
 	}
@@ -263,10 +279,10 @@ func TestNodeLogCache(t *testing.T) {
 
 	// Toggling timestamps misses on the new variant, then hits when toggling back
 	// and ignores any late records or cancellation from the replaced stream.
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 	deliver(m, cmd)
-	if got := len(rl.all()); got != 2 {
-		t.Fatalf("timestamps on streams = %d, want 2", got)
+	if reqs := rl.all(); len(reqs) != 2 || !reqs[1].Timestamps || reqs[1].Follow {
+		t.Errorf("timestamps on requests = %+v, want a finite timestamped request", reqs)
 	}
 	oldID := m.logState.streamID
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
@@ -284,8 +300,8 @@ func TestNodeLogCache(t *testing.T) {
 
 	// Explicit r drops the cached entry and streams fresh.
 	deliver(m, keys(m, "r"))
-	if got := len(rl.all()); got != 3 {
-		t.Fatalf("r refresh streams = %d, want 3", got)
+	if reqs := rl.all(); len(reqs) != 3 || reqs[2].Follow {
+		t.Errorf("r refresh requests = %+v, want a new finite request", reqs)
 	}
 
 	// Different container misses.
@@ -295,11 +311,17 @@ func TestNodeLogCache(t *testing.T) {
 	}
 
 	// A running node is never cached.
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}))
+	runningPod := OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}
+	_, cmd = m.Update(runningPod)
+	if s := screen(m); !strings.Contains(s, "streaming wf-1") || !strings.Contains(s, "[FOLLOWING]") {
+		t.Errorf("running pod should show following:\n%s", s)
+	}
+	deliver(m, cmd)
 	m.Update(BackMsg{})
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}))
-	if got := len(rl.all()); got != 6 {
-		t.Fatalf("running node streams = %d, want 6", got)
+	_, cmd = m.Update(runningPod)
+	deliver(m, cmd)
+	if reqs := rl.all(); len(reqs) != 6 || !reqs[4].Follow || !reqs[5].Follow {
+		t.Fatalf("running node requests = %+v, want two new requests with Follow=true", reqs)
 	}
 
 	// A delayed old stream reply cannot repopulate the cache after invalidation.
@@ -328,4 +350,44 @@ func TestNodeLogCache(t *testing.T) {
 	if got := len(rl.all()); got != beforeReset+1 {
 		t.Fatalf("after resetRoutes streams = %d, want %d", got, beforeReset+1)
 	}
+
+	t.Run("list resource version ahead", func(t *testing.T) {
+		m, rl := newCacheRoot(t, wf)
+		newer := wf.Summary
+		newer.ResourceVersion = "11"
+		m.Update(watchEventMsg{
+			genStamp: genStamp{Conn: m.connGen, Attempt: m.watchAttempt},
+			Event:    core.WatchEvent{Type: core.WatchModified, Summary: newer, ResourceVersion: newer.ResourceVersion},
+		})
+		_, cmd := m.Update(finishedPod)
+		deliver(m, cmd)
+		if reqs := rl.all(); len(reqs) != 1 || reqs[0].Follow {
+			t.Errorf("first open with newer list requests = %+v, want one with Follow=false", reqs)
+		}
+		m.Update(BackMsg{})
+		_, cmd = m.Update(finishedPod)
+		if cmd != nil || len(rl.all()) != 1 || !strings.Contains(screen(m), "hello") {
+			deliver(m, cmd)
+			t.Fatalf("reopen with newer list made %d requests, want one total and cached records", len(rl.all()))
+		}
+	})
+
+	t.Run("detail from before retry", func(t *testing.T) {
+		finished := wf
+		finished.Summary.Phase = "Failed"
+		m, rl := newCacheRoot(t, finished)
+		_, cmd := m.Update(finishedPod)
+		deliver(m, cmd)
+		m.Update(BackMsg{})
+
+		// Keep the cached entry to exercise the retry guard independently of eviction.
+		retried := wf.Summary
+		retried.ResourceVersion = ""
+		m.listState.items = []core.Summary{retried}
+		_, cmd = m.Update(finishedPod)
+		deliver(m, cmd)
+		if reqs := rl.all(); len(reqs) != 2 || !reqs[1].Follow {
+			t.Fatalf("reopen after retry requests = %+v, want a new request with Follow=true", reqs)
+		}
+	})
 }
