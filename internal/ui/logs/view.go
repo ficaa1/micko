@@ -45,7 +45,7 @@ const (
 // The stream-open header is annotated with the number of log lines
 // recorded in the whole transcript ("N line(s) recorded") — a single
 // pass first counts the lines, then renders with the total.
-func (b *buffer) snapshot() []row {
+func (b *buffer) snapshot(timestamps bool) []row {
 	entries := b.Entries()
 	lineCount := 0
 	for i := range entries {
@@ -64,7 +64,7 @@ func (b *buffer) snapshot() []row {
 			rows = append(rows, row{kind: rowMarker, text: text, logIdx: -1})
 			continue
 		}
-		rows = append(rows, row{kind: rowLog, text: e.line.Content, logIdx: logIdx, pod: e.line.PodName})
+		rows = append(rows, row{kind: rowLog, text: e.line.text(timestamps), logIdx: logIdx, pod: e.line.PodName})
 		logIdx++
 	}
 	return rows
@@ -230,7 +230,7 @@ func (m *Model) ensureSnapshot() {
 	if m.rowsFor == len(m.buf.buf) && m.rows != nil {
 		return
 	}
-	m.rows = m.buf.snapshot()
+	m.rows = m.buf.snapshot(m.timestamps)
 	m.retainedLogs = 0
 	for _, r := range m.rows {
 		if r.kind == rowLog {

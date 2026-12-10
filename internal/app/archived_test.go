@@ -146,7 +146,7 @@ func TestArchivedDetail(t *testing.T) {
 
 // Empty or failed logs of an archived run say why; archived logs show as usual.
 func TestArchivedLogs(t *testing.T) {
-	m, _ := archiveRoot(t, nil)
+	m, reader := archiveRoot(t, nil)
 	deliver(m, pressKey(m, tea.KeyEnter))
 	ref := m.selection
 	deliver(m, m.openLogs(OpenLogsMsg{Ref: ref, PodName: "gone-pod", Container: "main"}))
@@ -158,8 +158,9 @@ func TestArchivedLogs(t *testing.T) {
 		t.Fatalf("empty archived stream:\n%s", body)
 	}
 
-	m.handleLogRecord(logRecordMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, RequestID: m.logState.streamID,
-		Done: true, Err: core.ErrNotFoundf(`pods "gone-pod" not found`)})
+	reader.StreamErr = core.ErrNotFoundf(`pods "gone-pod" not found`)
+	deliver(m, keys(m, "r"))
+	reader.StreamErr = nil
 	if !strings.HasPrefix(m.logsView.PaneStatus(), "ERROR") || !strings.Contains(strings.Join(m.logsView.BodyLines(), "\n"), `pods "gone-pod" not found — this workflow is archived`) {
 		t.Fatalf("failed archived stream:\n%s", strings.Join(m.logsView.BodyLines(), "\n"))
 	}

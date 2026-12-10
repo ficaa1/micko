@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,39 +90,17 @@ func TestAStaleSourcesAnswerIsIgnored(t *testing.T) {
 	}
 }
 
-// The stream follows; ctrl+t reopens it with timestamps and marks the switch.
-func TestTimestampsReopenTheStream(t *testing.T) {
-	m, rl, ref := demoLogsRoot(t)
-	before := len(rl.all())
-	if before != 1 || rl.all()[0].Timestamps || !rl.all()[0].Follow {
-		t.Fatalf("the first request: %+v", rl.all())
-	}
-	retained := len(m.logsView.RawLines())
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	deliver(m, cmd)
-	reqs := rl.all()
-	if len(reqs) != 2 {
-		t.Fatalf("ctrl+t sent %d requests, want one more", len(reqs)-before)
-	}
-	if !reqs[1].Timestamps || reqs[1].Ref != ref || !reqs[1].Follow || reqs[1].Container != "main" {
-		t.Fatalf("reopen request = %+v", reqs[1])
-	}
-	raw := m.logsView.RawLines()
-	if len(raw) <= retained {
-		t.Fatalf("the reopen dropped lines: %d, had %d", len(raw), retained)
-	}
-	if raw[retained] != "── server timestamps on: stream reopened from the start ──" {
-		t.Fatalf("switch point = %q", raw[retained])
-	}
-	// The demo stamps the replayed lines the way the API does.
-	if !strings.Contains(raw[retained+1], ".137000000Z ") {
-		t.Fatalf("replayed line has no server timestamp: %q", raw[retained+1])
-	}
-	// A container switch keeps the choice.
-	_, cmd = m.Update(OpenLogsMsg{Ref: ref, Container: "wait"})
-	deliver(m, cmd)
-	if last := rl.all()[len(rl.all())-1]; !last.Timestamps {
-		t.Fatal("switching container dropped the timestamps choice")
+// The timestamp toggle updates retained lines in place.
+func TestTimestampsToggleInPlace(t *testing.T) {
+	m, rl, _ := demoLogsRoot(t)
+	before := m.logsView.RawLines()
+	for _, on := range []bool{true, false} {
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+		deliver(m, cmd)
+		lines := m.logsView.RawLines()
+		if len(rl.all()) != 1 || len(lines) != len(before) || strings.Contains(strings.Join(lines, " "), ".137Z ") != on {
+			t.Fatalf("timestamps on=%v: %d requests, %d lines, first record %q", on, len(rl.all()), len(lines), lines[1])
+		}
 	}
 }
 
@@ -128,10 +108,8 @@ func TestTimestampsReopenTheStream(t *testing.T) {
 func TestAReplacedStreamsRepliesAreIgnored(t *testing.T) {
 	m, _, _ := demoLogsRoot(t)
 	old := m.logState.streamID
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	// Start the reopen without draining it, so the new stream is live.
-	intent := cmd()
-	_, _ = m.Update(intent)
+	cmd := keys(m, "r")
+	defer runCmd(cmd)
 	if m.logState.streamID == old {
 		t.Fatal("the reopen did not start a new stream")
 	}
@@ -146,8 +124,8 @@ func TestAReplacedStreamsRepliesAreIgnored(t *testing.T) {
 		t.Fatal("a replaced stream's cancellation ended the live one")
 	}
 	m.Update(logRecordMsg{genStamp: g, RequestID: m.logState.streamID, Records: []core.LogRecord{{Content: "live line"}}})
-	if got := len(m.logsView.RawLines()); got != lines+1 {
-		t.Fatalf("the live stream's batch was not applied: %d lines", got)
+	if got := m.logsView.RawLines(); !slices.Contains(got, "live line") {
+		t.Fatalf("the live stream's batch was not applied: %v", got)
 	}
 }
 
@@ -224,8 +202,7 @@ func TestLeavingTheLogsCancelsTheStream(t *testing.T) {
 	waitFor(t, "the stream to be canceled", func() bool { return f.StreamCancelCount() > 0 })
 }
 
-// Completed logs of finished nodes are cached by pod, container and timestamps
-// choice; running nodes, r refresh and scope changes bypass or clear the cache.
+// Saved log tails resume until a clean EOF makes an immutable stream final.
 func TestNodeLogCache(t *testing.T) {
 	wf := workflowFixture("wf-1")
 	wf.Summary.Phase = "Running"
@@ -277,40 +254,18 @@ func TestNodeLogCache(t *testing.T) {
 		t.Fatalf("cached view missing records: received=%d lines=%v", m.logState.received, m.logsView.RawLines())
 	}
 
-	// Toggling timestamps misses on the new variant, then hits when toggling back
-	// and ignores any late records or cancellation from the replaced stream.
-	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	deliver(m, cmd)
-	if reqs := rl.all(); len(reqs) != 2 || !reqs[1].Timestamps || reqs[1].Follow {
-		t.Errorf("timestamps on requests = %+v, want a finite timestamped request", reqs)
-	}
-	oldID := m.logState.streamID
-	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	deliver(m, cmd)
-	if got := len(rl.all()); got != 2 {
-		t.Fatalf("timestamps off cache hit streams = %d, want 2", got)
-	}
-	if m.logState.streamID == oldID {
-		t.Fatal("cached reopen kept the previous stream ID")
-	}
-	m.Update(logRecordMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, RequestID: oldID, Done: true, Canceled: true})
-	if m.logState.canceled {
-		t.Fatal("late cancellation from replaced stream marked cached reopen canceled")
-	}
-
 	// Explicit r drops the cached entry and streams fresh.
 	deliver(m, keys(m, "r"))
-	if reqs := rl.all(); len(reqs) != 3 || reqs[2].Follow {
+	if reqs := rl.all(); len(reqs) != 2 || reqs[1].Follow || !reqs[1].SinceTime.IsZero() {
 		t.Errorf("r refresh requests = %+v, want a new finite request", reqs)
 	}
 
-	// Different container misses.
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "wait"}))
-	if got := len(rl.all()); got != 4 {
-		t.Fatalf("different container streams = %d, want 4", got)
+	deliver(m, keys(m, "c", "x", "enter"))
+	if reqs := rl.all(); len(reqs) != 3 || reqs[2].Container != "mainx" {
+		t.Fatalf("container switch requests = %+v, want a stream for mainx", reqs)
 	}
 
-	// A running node is never cached.
+	// A running node follows on each open.
 	runningPod := OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}
 	_, cmd = m.Update(runningPod)
 	if s := screen(m); !strings.Contains(s, "streaming wf-1") || !strings.Contains(s, "[FOLLOWING]") {
@@ -320,35 +275,208 @@ func TestNodeLogCache(t *testing.T) {
 	m.Update(BackMsg{})
 	_, cmd = m.Update(runningPod)
 	deliver(m, cmd)
-	if reqs := rl.all(); len(reqs) != 6 || !reqs[4].Follow || !reqs[5].Follow {
+	if reqs := rl.all(); len(reqs) != 5 || !reqs[3].Follow || !reqs[4].Follow {
 		t.Fatalf("running node requests = %+v, want two new requests with Follow=true", reqs)
 	}
 
-	// A delayed old stream reply cannot repopulate the cache after invalidation.
-	m.logCache.deleteUID(wf.Summary.Ref.UID)
-	delayed := m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"})
-	staleID := m.logState.streamID
-	// Drain the command without applying it so the goroutine exits cleanly before invalidation.
+	_, cmd = m.Update(finishedPod)
+	deliver(m, cmd)
+	delayed := keys(m, "r")
 	runCmd(delayed)
-	m.logCache.deleteUID(wf.Summary.Ref.UID)
-	m.Update(logRecordMsg{
-		genStamp:  genStamp{Conn: m.connGen, Sel: m.selGen},
-		RequestID: staleID,
-		Records:   []core.LogRecord{{Content: "stale-attempt", PodName: "wf-1-done", Container: "main"}},
-		Done:      true,
-	})
-	if _, ok := m.logCache.get(logCacheKey{ref: wf.Summary.Ref, podName: "wf-1-done", container: "main"}); ok {
-		t.Fatal("delayed stream repopulated log cache after invalidation")
+	g := genStamp{Conn: m.connGen, Sel: m.selGen}
+	retried := wf
+	retried.Nodes = maps.Clone(wf.Nodes)
+	node := retried.Nodes["n-done"]
+	node.Phase = "Running"
+	retried.Nodes["n-done"] = node
+	m.Update(detailLoadedMsg{genStamp: g, Ref: wf.Summary.Ref, Workflow: retried})
+	m.Update(logRecordMsg{genStamp: g, RequestID: m.logState.streamID,
+		Records: []core.LogRecord{{Content: "stale-attempt", SourceTime: testkit.FixtureEpoch, PodName: finishedPod.PodName}}, Done: true})
+	m.Update(BackMsg{})
+	_, cmd = m.Update(finishedPod)
+	if slices.Contains(m.logsView.RawLines(), "stale-attempt") {
+		t.Error("a delayed stream repopulated the cache after a retry")
 	}
+	deliver(m, cmd)
 
 	// Switching namespace clears the log cache.
-	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
 	beforeReset := len(rl.all())
 	m.resetRoutes()
 	deliver(m, m.openWorkflow(wf.Summary.Ref))
 	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"}))
 	if got := len(rl.all()); got != beforeReset+1 {
 		t.Fatalf("after resetRoutes streams = %d, want %d", got, beforeReset+1)
+	}
+
+	for _, pod := range []string{"wf-1-run", ""} {
+		name := "pod"
+		if pod == "" {
+			name = "all pods"
+		}
+		t.Run("resume "+name, func(t *testing.T) {
+			m, rl := newCacheRoot(t, wf)
+			request := OpenLogsMsg{Ref: wf.Summary.Ref, PodName: pod, Container: "main"}
+			f := m.deps.reader.(*testkit.FakeReader)
+			at := time.Date(2026, 9, 7, 10, 0, 40, 137000000, time.UTC)
+			record := func(p string, offset time.Duration, content string) core.LogRecord {
+				return core.LogRecord{PodName: p, SourceTime: at.Add(offset), Content: content}
+			}
+			first := []core.LogRecord{
+				record("wf-1-run", -time.Millisecond, "before"),
+				record("wf-1-run", 0, "first"),
+				record("wf-1-run", 0, "second"),
+			}
+			wantSince := at.Truncate(time.Second)
+			if pod == "" {
+				first = append(first, record("quiet", -15*time.Second, "quiet line"))
+				wantSince = wantSince.Add(-30 * time.Second)
+			}
+			_, cmd := m.Update(request)
+			runCmd(cmd)
+			g := genStamp{Conn: m.connGen, Sel: m.selGen}
+			m.Update(logRecordMsg{genStamp: g, RequestID: m.logState.streamID, Records: first})
+			if pod == "" {
+				_, cmd = m.Update(finishedPod)
+				deliver(m, cmd)
+			} else {
+				m.Update(detailLoadedMsg{genStamp: g, Ref: request.Ref, Workflow: wf})
+			}
+			m.Update(BackMsg{})
+			m.Update(detailLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Ref: request.Ref, Workflow: wf})
+			replay := append(slices.Clone(first), record("wf-1-run", -time.Millisecond, "older overlap"), record("wf-1-run", 0, "same time new"), record("wf-1-run", time.Second, "next"))
+			want := []string{"before", "first", "second"}
+			if pod == "" {
+				replay = append(replay, record("new pod", -20*time.Second, "new pod line"))
+				want = append(want, "quiet line")
+			}
+			want = append(want, "same time new", "next")
+			if pod == "" {
+				want = append(want, "new pod line")
+			}
+			f.StreamSequence = replay
+			_, cmd = m.Update(request)
+			if got := m.logsView.RawLines(); len(got) != len(first)+1 || !strings.Contains(screen(m), "before") {
+				t.Errorf("before delivery: %v, want %d saved records", got, len(first))
+			}
+			deliver(m, cmd)
+			reqs := rl.all()
+			if last := reqs[len(reqs)-1]; !last.SinceTime.Equal(wantSince) || !last.Follow {
+				t.Errorf("resume = %+v, want since %v and follow", last, wantSince)
+			}
+			if got := m.logsView.RawLines(); len(got) == 0 || !slices.Equal(got[1:], want) {
+				t.Errorf("caught up = %v, want %v", got, want)
+			}
+			m.Update(BackMsg{})
+			finished := wf.Summary
+			finished.Phase = "Succeeded"
+			watch := func(summary core.Summary) {
+				m.Update(watchEventMsg{genStamp: genStamp{Conn: m.connGen, Attempt: m.watchAttempt}, Event: core.WatchEvent{Type: core.WatchModified, Summary: summary}})
+			}
+			if pod == "" {
+				watch(finished)
+			} else {
+				done := wf
+				done.Nodes = maps.Clone(wf.Nodes)
+				node := done.Nodes["n-run"]
+				node.Phase = "Succeeded"
+				done.Nodes["n-run"] = node
+				m.Update(detailLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Ref: request.Ref, Workflow: done})
+			}
+			_, cmd = m.Update(request)
+			deliver(m, cmd)
+			reqs = rl.all()
+			if last := reqs[len(reqs)-1]; last.Follow || last.SinceTime.IsZero() {
+				t.Errorf("final catch-up = %+v", last)
+			}
+			m.Update(BackMsg{})
+			_, cmd = m.Update(request)
+			deliver(m, cmd)
+			if len(rl.all()) != len(reqs) || !strings.Contains(screen(m), "[ENDED]") {
+				t.Error("finished reopen did not serve final logs")
+			}
+			m.Update(BackMsg{})
+			if pod == "" {
+				watch(wf.Summary)
+			} else {
+				m.Update(detailLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Ref: request.Ref, Workflow: wf})
+			}
+			_, cmd = m.Update(request)
+			if strings.Contains(screen(m), "same time new") {
+				t.Error("retry displayed a previous attempt")
+			}
+			deliver(m, cmd)
+			reqs = rl.all()
+			if last := reqs[len(reqs)-1]; !last.SinceTime.IsZero() || !last.Follow {
+				t.Errorf("after retry = %+v", last)
+			}
+		})
+	}
+
+	for _, invalidate := range []string{"watch retry", "detail retry", "refresh", "missing source time"} {
+		t.Run("discard partial on "+invalidate, func(t *testing.T) {
+			m, rl := newCacheRoot(t, wf)
+			request := OpenLogsMsg{Ref: wf.Summary.Ref, Container: "main"}
+			_, cmd := m.Update(request)
+			deliver(m, cmd)
+			if invalidate == "refresh" {
+				cmd = keys(m, "r")
+			} else {
+				m.Update(BackMsg{})
+				g := genStamp{Conn: m.connGen, Sel: m.selGen, Attempt: m.watchAttempt}
+				if invalidate == "missing source time" {
+					_, cmd = m.Update(request)
+					runCmd(cmd)
+					m.Update(logRecordMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, RequestID: m.logState.streamID,
+						Records: []core.LogRecord{{Content: "unstamped"}}})
+					m.Update(BackMsg{})
+				} else {
+					finished := wf.Summary
+					finished.Phase = "Failed"
+					m.Update(watchEventMsg{genStamp: g, Event: core.WatchEvent{Type: core.WatchModified, Summary: finished}})
+					if invalidate == "watch retry" {
+						m.Update(watchEventMsg{genStamp: g, Event: core.WatchEvent{Type: core.WatchModified, Summary: wf.Summary}})
+					} else {
+						m.Update(detailLoadedMsg{genStamp: g, Ref: wf.Summary.Ref, Workflow: wf})
+					}
+				}
+				_, cmd = m.Update(request)
+			}
+			if lines := m.logsView.RawLines(); len(lines) != 0 {
+				t.Errorf("previous logs visible: %v", lines)
+			}
+			deliver(m, cmd)
+			reqs := rl.all()
+			if last := reqs[len(reqs)-1]; !last.SinceTime.IsZero() {
+				t.Errorf("resumed discarded logs at %v", last.SinceTime)
+			}
+		})
+	}
+
+	for _, limit := range []string{"bytes", "lines"} {
+		t.Run("retain tail at "+limit+" cap", func(t *testing.T) {
+			m, rl := newCacheRoot(t, wf)
+			f := m.deps.reader.(*testkit.FakeReader)
+			count := logCacheMaxEntryLines
+			content := "middle"
+			if limit == "bytes" {
+				count = 128
+				content = strings.Repeat("x", logCacheMaxEntryBytes/count)
+			}
+			records := []core.LogRecord{{Content: "oldest"}}
+			for range count {
+				records = append(records, core.LogRecord{Content: content})
+			}
+			f.StreamSequence = append(records, core.LogRecord{Content: "newest"})
+			_, cmd := m.Update(finishedPod)
+			deliver(m, cmd)
+			m.Update(BackMsg{})
+			_, cmd = m.Update(finishedPod)
+			deliver(m, cmd)
+			got := m.logsView.RawLines()
+			if len(rl.all()) != 1 || m.logState.received != count || len(got) < 2 || got[len(got)-1] != "newest" || slices.Contains(got, "oldest") {
+				t.Fatalf("reopened %d lines with %d requests", len(got), len(rl.all()))
+			}
+		})
 	}
 
 	t.Run("list resource version ahead", func(t *testing.T) {

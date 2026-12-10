@@ -101,7 +101,7 @@ func helpLines() []string {
 		"Logs      " + logk.Follow.Hint() + "  " + logk.Pause.Hint() + "  " + logk.Container.Hint() + "  G newest  " + gk.Back.Hint(),
 		"          " + logk.Search.Hint() + "  " + logk.NextMatch.Primary() + " / " + logk.PrevMatch.Primary() + " next / previous match  " + logk.Filter.Primary() + " only matching lines",
 		"          " + logk.Wrap.Primary() + " wrap long lines  " + logk.Labels.Primary() + " source labels  " + logk.Pipe.Primary() + " pipe to a program",
-		"          " + logk.Timestamps.Primary() + " server timestamps (reopens the stream, keeps the lines)",
+		"          " + logk.Timestamps.Primary() + " server timestamps (show/hide without reloading)",
 		"Actions   " + gk.Actions.Primary() + " open  ↑/↓ or j/k choose  " + ak.Confirm.Hint() + "  " + ak.Cancel.Hint(),
 		"          " + ak.Resume.Hint() + "  " + ak.Suspend.Hint() + "  " + ak.Retry.Hint() + "  " + ak.Resubmit.Hint() + "  " + ak.Stop.Hint() + " / submit",
 		"          " + ak.Terminate.Hint() + "  " + ak.Delete.Hint(),

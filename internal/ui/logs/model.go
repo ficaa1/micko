@@ -127,9 +127,7 @@ type Model struct {
 	// retainedLogs is the number of retained log lines in the last
 	// snapshot, before the filter: the "of" in "showing 12 of 840".
 	retainedLogs int
-	// timestamps asks the server to stamp each line (ctrl+t). Changing it
-	// reopens the stream, so the root reads it when it builds the request.
-	timestamps bool
+	timestamps   bool
 	// searchRe is the committed search term compiled for highlighting, and
 	// searchReFor the term it was compiled from.
 	searchRe    *regexp.Regexp
@@ -198,9 +196,6 @@ func (m *Model) EscapeConsumed() bool { return m.searchOn || m.contextOn || m.pi
 // than leaving it: the & filter. It is not text entry, so q and ? keep
 // their global meaning; only Esc stops meaning "back".
 func (m *Model) EscapeClears() bool { return m.filterOn }
-
-// Timestamps reports whether the stream is asked for server timestamps.
-func (m *Model) Timestamps() bool { return m.timestamps }
 
 // SetSources records which node each pod belongs to, as pod name to node
 // display name, for the source labels.
@@ -329,11 +324,6 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return m.handleBrowseKey(key)
 }
 
-// handleBrowseKey implements the log-viewer key matrix:
-// Space pauses, f follows, / searches, & filters to the search, w wraps,
-// L toggles the source labels, ctrl+t asks for server timestamps, c edits
-// context, pgup/pgdown and j/k/arrows scroll. No transport is ever touched:
-// ctrl+t returns an intent the root turns into a new stream.
 func (m *Model) handleBrowseKey(key string) tea.Cmd {
 	lk, nk, gk := shared.Keys.Logs, shared.Keys.Nav, shared.Keys.Global
 	switch {
@@ -434,22 +424,12 @@ func (m *Model) handleBrowseKey(key string) tea.Cmd {
 		}
 		return nil
 	case lk.Timestamps.Matches(key):
-		// Server timestamps are a property of the request, so switching
-		// them reopens the stream. The lines already retained stay, and a
-		// marker shows where the new stream starts: it replays the log
-		// from the beginning with the new setting.
 		m.timestamps = !m.timestamps
-		m.mu.Lock()
-		kind := markTimestampsOff
-		if m.timestamps {
-			kind = markTimestampsOn
+		if m.search.term != "" {
+			m.updateSearchHits()
 		}
-		m.buf.PushMarker(kind, m.podName, m.container)
 		m.invalidateLocked()
-		m.mu.Unlock()
-		m.errText = ""
-		intent := TimestampsIntent{Ref: m.ref, PodName: m.podName, Container: m.container, On: m.timestamps}
-		return func() tea.Msg { return intent }
+		return nil
 	default:
 		// Everything else (q, ?, ...) belongs to the root:
 		// the child must not shadow global keys.
@@ -621,9 +601,7 @@ func (m *Model) applySearch(term string) {
 		// nothing to show.
 		m.filterOn = false
 	} else {
-		lines := m.buf.Lines()
-		m.searchScopeN = len(lines)
-		m.hits = matchIndices(lines, term, m.search.caseSensitive)
+		m.updateSearchHits()
 	}
 	// The row set did not change, but the hit map did.
 	m.invalidateLocked()
@@ -632,6 +610,20 @@ func (m *Model) applySearch(term string) {
 		// none of them is the complaint this answers.
 		m.curHit = len(m.hits) - 1
 		m.jumpToHit(1)
+	}
+}
+
+func (m *Model) updateSearchHits() {
+	lines := m.buf.Lines()
+	if m.timestamps {
+		for i := range lines {
+			lines[i].Content = lines[i].text(true)
+		}
+	}
+	m.searchScopeN = len(lines)
+	m.hits = matchIndices(lines, m.search.term, m.search.caseSensitive)
+	if m.curHit >= len(m.hits) {
+		m.curHit = 0
 	}
 }
 
@@ -721,11 +713,6 @@ func (m *Model) handlePipeKey(key string) tea.Cmd {
 	}
 }
 
-// handleContextKey routes keys while the pod/container editor has focus.
-// Enter emits the SwitchContextIntent for the root; blank container is
-// refused with a visible message (the default "main" is prefilled and
-// editable — never silently guessed). Esc cancels without
-// emitting anything.
 func (m *Model) handleContextKey(key string) tea.Cmd {
 	switch key {
 	case "esc":
@@ -742,16 +729,8 @@ func (m *Model) handleContextKey(key string) tea.Cmd {
 		}
 		m.contextOn = false
 		m.contextErr = ""
-		m.podName = strings.TrimSpace(m.podBuf)
-		m.container = container
-		m.bottom = -1
-		return func() tea.Msg {
-			return SwitchContextIntent{
-				Ref:       m.ref,
-				PodName:   m.podName,
-				Container: m.container,
-			}
-		}
+		open := shared.OpenLogsMsg{Ref: m.ref, PodName: strings.TrimSpace(m.podBuf), Container: container}
+		return func() tea.Msg { return open }
 	case "backspace":
 		r := []rune(m.containerBuf)
 		if len(r) > 0 {
@@ -787,23 +766,4 @@ func (m *Model) podRight() tea.Cmd {
 	// right at the pod field appends a space separator (editing aid).
 	m.podBuf += " "
 	return nil
-}
-
-// TimestampsIntent asks the root to reopen the stream with server
-// timestamps on or off. The component never dials anything; it
-// has already marked the switch point in its buffer.
-type TimestampsIntent struct {
-	Ref       core.Ref
-	PodName   string
-	Container string
-	On        bool
-}
-
-// SwitchContextIntent is the pod/container context-switch intent.
-// The root alone converts it to a stream effect; this component never
-// dials anything.
-type SwitchContextIntent struct {
-	Ref       core.Ref
-	PodName   string
-	Container string
 }

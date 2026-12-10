@@ -89,13 +89,13 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 		{
 			name: "workflow logs", token: testToken, userAgent: "micko/9.9.9",
 			call: func(c *Client) error {
-				return c.StreamLogs(context.Background(), core.LogRequest{Ref: ref, Container: "main", Follow: true, TailLines: 50, Timestamps: true},
+				return c.StreamLogs(context.Background(), core.LogRequest{Ref: ref, Container: "main", Follow: true, TailLines: 50, SinceTime: time.Date(2026, 9, 7, 12, 0, 3, 137000000, time.FixedZone("east", 2*60*60))},
 					func(core.LogRecord) error { return nil })
 			},
 			method: http.MethodGet, path: "/argo/api/v1/workflows/ns-a/wf/log",
 			query: url.Values{
 				"podName": {""}, "logOptions.container": {"main"}, "logOptions.follow": {"true"},
-				"logOptions.tailLines": {"50"}, "logOptions.timestamps": {"true"},
+				"logOptions.sinceTime": {"2026-09-07T10:00:03Z"}, "logOptions.tailLines": {"50"}, "logOptions.timestamps": {"true"},
 			},
 			wantAuth: "Bearer " + testToken, wantUA: "micko/9.9.9",
 		},
@@ -106,7 +106,7 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 					func(core.LogRecord) error { return nil })
 			},
 			method: http.MethodGet, path: "/argo/api/v1/workflows/ns-a/wf/wf-pod-1/log",
-			query:    url.Values{"podName": {"wf-pod-1"}, "logOptions.container": {"wait"}},
+			query:    url.Values{"podName": {"wf-pod-1"}, "logOptions.container": {"wait"}, "logOptions.timestamps": {"true"}},
 			wantAuth: "Bearer " + testToken, wantUA: "micko/9.9.9",
 		},
 		{

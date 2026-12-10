@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Logs for finished steps now open from cache while the workflow is still
-  running.
+- Pod and workflow logs you have opened before show saved lines immediately
+  and catch up live. Finished logs open from the saved copy. `ctrl+t` shows or
+  hides timestamps without reloading.
 
 ## 0.9.2
 

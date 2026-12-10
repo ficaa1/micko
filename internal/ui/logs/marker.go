@@ -1,6 +1,9 @@
 package logs
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // Markers are stream annotations kept in the buffer beside log lines. They
 // never count toward the byte cap.
@@ -13,10 +16,6 @@ const (
 	markOpen markerKind = iota
 	// markDropped marks oversize records dropped by the record cap.
 	markDropped
-	// markTimestampsOn and markTimestampsOff mark where the stream was
-	// reopened with server timestamps switched on or off.
-	markTimestampsOn
-	markTimestampsOff
 )
 
 // entry is one retained item: a log line or a marker.
@@ -36,10 +35,18 @@ func (e entry) isMarker() bool { return e.kind != logEntryKind }
 
 // logLine is one retained, already-sanitized log line.
 type logLine struct {
-	Content   string
-	PodName   string
-	Container string
-	Truncated bool // per-line allowance cut it; view shows the marker
+	SourceTime time.Time
+	Content    string
+	PodName    string
+	Container  string
+	Truncated  bool // per-line allowance cut it; view shows the marker
+}
+
+func (l logLine) text(timestamps bool) string {
+	if timestamps && !l.SourceTime.IsZero() {
+		return l.SourceTime.Format(time.RFC3339Nano) + " " + l.Content
+	}
+	return l.Content
 }
 
 // markerText returns the visible body of a marker row. The open marker's
@@ -50,10 +57,6 @@ func markerText(kind markerKind, podName, container string) string {
 		return markerLine(podName, container)
 	case markDropped:
 		return "── oversized lines dropped (per-record cap) ──"
-	case markTimestampsOn:
-		return "── server timestamps on: stream reopened from the start ──"
-	case markTimestampsOff:
-		return "── server timestamps off: stream reopened from the start ──"
 	default:
 		return ""
 	}

@@ -81,10 +81,11 @@ func (b *buffer) Push(r core.LogRecord) bool {
 	b.mu.Lock()
 	b.pushed++
 	b.pushEntry(entry{kind: logEntryKind, line: logLine{
-		Content:   content,
-		PodName:   r.PodName,
-		Container: r.Container,
-		Truncated: truncated,
+		SourceTime: r.SourceTime,
+		Content:    content,
+		PodName:    r.PodName,
+		Container:  r.Container,
+		Truncated:  truncated,
 	}})
 	b.mu.Unlock()
 	return true

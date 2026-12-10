@@ -133,8 +133,7 @@ func (m *Root) showKind(r Route, label string) tea.Cmd {
 func (m *Root) leaveDetailAndLogs() {
 	switch m.route {
 	case RouteLogs:
-		m.cancelInflight("logs")
-		m.logState.running = false
+		m.leaveLogs()
 	case RouteDetail:
 		m.cancelInflight("detail")
 		m.detailState.loading = false

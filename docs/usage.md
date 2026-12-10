@@ -173,6 +173,10 @@ picked card's rule is drawn heavy (`┃`).
 
 ### Logs
 
+Reopening pod or workflow logs shows the saved lines immediately and catches
+up with new output. Once micko has read a finished log to the end, opening it
+again uses the saved copy. Press `r` to read it from the start.
+
 A workflow's logs mix every pod, so each line starts with the step that wrote
 it, coloured per step; `L` hides the labels. `f` follows the tail, `space`
 pauses scrolling (collection carries on), `c` picks the container and `w`
@@ -180,8 +184,8 @@ wraps long lines. Lines whose level is `ERROR`, `WARN` or similar, in text or
 in a JSON `level` or `severity` field, get that word coloured.
 
 `/` searches, `n`/`N` step through matches, and `&` shows only matching lines,
-as in `less`. `ctrl+t` asks the server to prefix each line with its own
-timestamp, reopening the stream. `|` pipes the retained lines to a command
+as in `less`. `ctrl+t` shows or hides the server timestamps on retained and
+incoming lines without reloading. `|` pipes the retained lines to a command
 through `/bin/sh`; `pipeCommand` sets the default (`lnav`). Logs keep at most
 10,000 lines or 8 MiB.
 
