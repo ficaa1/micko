@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
 - Pod and workflow logs you have opened before show saved lines immediately
   and catch up live. Finished logs open from the saved copy. `ctrl+t` shows or
   hides timestamps without reloading.
+- `c` in the log pane switches to the container you type again.
 
 ## 0.9.2
 
