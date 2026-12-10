@@ -177,7 +177,7 @@ func TestDisposableDeployment(t *testing.T) {
 							t.Error("cleanup refused a replacement")
 							return
 						}
-						if _, err := actioner.Execute(cleanupCtx, core.ActionRequest{Ref: created, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true, Final: true}}); err != nil {
+						if _, err := actioner.Execute(cleanupCtx, core.ActionRequest{Ref: created, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true}}); err != nil {
 							t.Error("cleanup delete failed")
 						}
 					})
@@ -218,7 +218,7 @@ func TestDisposableDeployment(t *testing.T) {
 					if err != nil || !strings.Contains(logs.String(), message) {
 						t.Fatal("production log transport did not return the submitted parameter")
 					}
-					if _, err := actioner.Execute(ctx, core.ActionRequest{Ref: created, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true, Final: true}}); err != nil {
+					if _, err := actioner.Execute(ctx, core.ActionRequest{Ref: created, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true}}); err != nil {
 						t.Fatal("workflow delete failed")
 					}
 					_, err = connection.Reader.Get(ctx, created)
