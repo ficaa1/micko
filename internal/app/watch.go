@@ -145,12 +145,16 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 	switch e.Type {
 	case core.WatchDeleted:
 		m.detailCache.deleteUID(e.Summary.Ref.UID)
+		m.logCache.deleteUID(e.Summary.Ref.UID)
 		notice = m.unwatchGone(e.Summary.Ref)
 		if found >= 0 {
 			m.listState.items = append(m.listState.items[:found], m.listState.items[found+1:]...)
 		}
 	default: // ADDED, MODIFIED, and unknown future types are displayable.
 		if found >= 0 {
+			if core.FinishedPhase(m.listState.items[found].Phase) && !core.FinishedPhase(e.Summary.Phase) {
+				m.logCache.deleteUID(e.Summary.Ref.UID)
+			}
 			notice = m.observe(m.listState.items[found], e.Summary)
 			m.listState.items[found] = e.Summary
 		} else if e.Summary.Ref.UID != "" {
@@ -166,12 +170,19 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 		}
 	}
 	m.listView.SetItems(m.listState.items, m.deps.clock.Now())
-	if m.selection.UID != "" && m.selection.UID == e.Summary.Ref.UID && m.route == RouteDetail {
-		if m.detailState.loading {
-			m.detailState.dirty = true
-			return notice
+	if m.selection.UID != "" && m.selection.UID == e.Summary.Ref.UID && !m.detailState.archived {
+		switch m.route {
+		case RouteDetail:
+			if m.detailState.loading {
+				m.detailState.dirty = true
+				return notice
+			}
+			return tea.Batch(notice, m.startDetailFetch())
+		case RouteLogs:
+			if m.logsFrom == RouteDetail {
+				m.detailState.dirty = true
+			}
 		}
-		return tea.Batch(notice, m.startDetailFetch())
 	}
 	return notice
 }

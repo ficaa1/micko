@@ -773,9 +773,26 @@ func (c *Client) withUnaryDeadline(ctx context.Context) (context.Context, contex
 	return context.WithTimeout(ctx, d)
 }
 
-// summaryFields excludes template definitions when reading a single workflow
-// for summary-only checks (action preflight/read-back, watched workflows).
-const summaryFields = "-spec.templates,-status.storedTemplates,-status.storedWorkflowTemplateSpec"
+// summaryFields projects only the summary and Suspend-gate fields needed for
+// action preflight/read-back and watched-workflow checks.
+var summaryFields = strings.Join([]string{
+	"metadata.name",
+	"metadata.namespace",
+	"metadata.uid",
+	"metadata.resourceVersion",
+	"metadata.labels",
+	"metadata.annotations",
+	"metadata.creationTimestamp",
+	"spec.suspend",
+	"spec.arguments.parameters",
+	"status.phase",
+	"status.message",
+	"status.startedAt",
+	"status.finishedAt",
+	"status.progress",
+	"status.estimatedDuration",
+	"status.nodes",
+}, ",")
 
 // nodesFields projects only the identity, pod naming annotation, and node map
 // needed to label workflow-wide log lines by step name.

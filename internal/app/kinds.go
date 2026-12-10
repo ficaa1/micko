@@ -326,11 +326,12 @@ func (m *Root) restartWorkflowList() tea.Cmd {
 }
 
 // resetWorkflowList drops the workflow list's snapshot and requests, and
-// bumps the selection generation so replies for the old scope are dropped.
+// bumps the list generation so replies for the old scope are dropped.
 func (m *Root) resetWorkflowList() {
 	m.cancelInflight("list")
 	m.cancelInflight("watch")
 	m.watchAttempt++
+	m.listGen++
 	m.selGen++
 	m.listState = listState{loading: true}
 	m.watchRV, m.watchMode, m.watchRetries = "", "", 0

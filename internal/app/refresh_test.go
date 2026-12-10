@@ -222,4 +222,38 @@ func TestDetailCacheAndWatchCoalescing(t *testing.T) {
 	if f.GetCalls != beforeGets+2 {
 		t.Fatalf("coalesced follow-up GetCalls = %d, want %d", f.GetCalls, beforeGets+2)
 	}
+
+	// A list refresh started before opening a workflow still applies, clears
+	// list loading, and refreshes open detail when the workflow changed.
+	listCmd := m.startListGeneration()
+	running.Summary.ResourceVersion = "22"
+	running.Summary.Suspended = true
+	f.Workflows[running.Summary.Ref] = running
+	deliver(m, m.openWorkflow(done.Summary.Ref))
+	deliver(m, m.openWorkflow(running.Summary.Ref))
+	running.Summary.ResourceVersion = "23"
+	running.Summary.Suspended = false
+	f.Workflows[running.Summary.Ref] = running
+	beforeGets = f.GetCalls
+	deliver(m, listCmd)
+	if m.listState.loading {
+		t.Fatal("list loading stayed true after reply arrived under a new selection")
+	}
+	if f.GetCalls != beforeGets+1 || m.detailState.workflow.Summary.ResourceVersion != "23" {
+		t.Fatalf("list refresh did not update open detail: gets=%d want=%d rv=%q", f.GetCalls, beforeGets+1, m.detailState.workflow.Summary.ResourceVersion)
+	}
+
+	// Watch events arriving while viewing logs mark detail dirty and refetch on esc.
+	deliver(m, m.openLogs(OpenLogsMsg{Ref: running.Summary.Ref, Container: "main"}))
+	running.Summary.ResourceVersion = "24"
+	f.Workflows[running.Summary.Ref] = running
+	m.applyWatchEvent(watchEventMsg{
+		genStamp: genStamp{Conn: m.connGen, Attempt: m.watchAttempt},
+		Event:    core.WatchEvent{Type: core.WatchModified, Summary: running.Summary, ResourceVersion: "24"},
+	})
+	beforeGets = f.GetCalls
+	deliver(m, m.back())
+	if f.GetCalls != beforeGets+1 || m.detailState.workflow.Summary.ResourceVersion != "24" {
+		t.Fatalf("returning from logs did not refresh dirty detail: gets=%d want=%d rv=%q", f.GetCalls, beforeGets+1, m.detailState.workflow.Summary.ResourceVersion)
+	}
 }

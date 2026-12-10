@@ -32,9 +32,27 @@ type watchErrorObject struct {
 	Reason  string `json:"reason"`
 }
 
-// watchFields strips heavy template definitions from workflow watch events
-// while keeping metadata, spec.suspend, arguments, and status.nodes.
-const watchFields = "-result.object.spec.templates,-result.object.status.storedTemplates,-result.object.status.storedWorkflowTemplateSpec"
+// watchFields projects the fields the workflow watch consumes, matching the
+// list summary plus status.nodes for Suspend gate detection.
+var watchFields = strings.Join([]string{
+	"result.type",
+	"result.object.metadata.name",
+	"result.object.metadata.namespace",
+	"result.object.metadata.uid",
+	"result.object.metadata.resourceVersion",
+	"result.object.metadata.labels",
+	"result.object.metadata.annotations",
+	"result.object.metadata.creationTimestamp",
+	"result.object.spec.suspend",
+	"result.object.spec.arguments.parameters",
+	"result.object.status.phase",
+	"result.object.status.message",
+	"result.object.status.startedAt",
+	"result.object.status.finishedAt",
+	"result.object.status.progress",
+	"result.object.status.estimatedDuration",
+	"result.object.status.nodes",
+}, ",")
 
 // Watch implements the Argo workflow-events stream. It emits accepted events
 // serially and never retries, reconnects, or relists.

@@ -196,6 +196,7 @@ func (m *Root) resetRoutes() {
 	m.listState = listState{loading: true}
 	m.detailState = detailState{}
 	m.detailCache.clear()
+	m.logCache.clear()
 	m.logState = logState{}
 	m.logsView = nil
 	m.detailView = m.newDetailView()

@@ -325,10 +325,14 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 	// A deleted workflow has no detail left, so evict it and return to the list.
 	if msg.Result.Action == core.ActionDelete {
 		m.detailCache.deleteUID(msg.Result.Target.UID)
+		m.logCache.deleteUID(msg.Result.Target.UID)
 		if m.route == RouteDetail {
 			m.actionFromMarks = false
 			return m.back()
 		}
+	}
+	if msg.Result.Action == core.ActionRetry {
+		m.logCache.deleteUID(msg.Result.Target.UID)
 	}
 	// A resubmit opens the workflow it started.
 	if next := msg.Result.Affected; (msg.Result.Action == core.ActionResubmit || msg.Result.Action == core.ActionSubmit) && next != nil && next.UID != "" && *next != msg.Result.Target {

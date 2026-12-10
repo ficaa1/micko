@@ -34,9 +34,10 @@ type Root struct {
 	// route is the active top-level route.
 	route Route
 
-	// connGen bumps on a namespace or profile switch, selGen on a new selection.
-	// Replies carry the generations they were requested under.
-	connGen, selGen int
+	// connGen bumps on a namespace or profile switch, listGen on a list scope
+	// change (drill-down), and selGen on a new selection. Replies carry the
+	// generations they were requested under.
+	connGen, listGen, selGen int
 
 	// selection is the selected workflow, the scope of detail and logs.
 	selection core.Ref
@@ -176,6 +177,9 @@ type Root struct {
 	// detailCache caches recently fetched workflow details in this scope so
 	// reopening finished or archived runs avoids redundant Gets.
 	detailCache detailCache
+	// logCache caches completed pod-scoped logs for finished nodes so
+	// reopening a node's logs avoids redundant streams.
+	logCache logCache
 
 	// palView is the `:` command palette; registry is the command table it
 	// is loaded from and that its RunMsg is resolved against.
@@ -323,8 +327,10 @@ type detailState struct {
 
 // logState is the logs route's data and status.
 type logState struct {
-	ref       core.Ref
-	container string
+	ref        core.Ref
+	podName    string
+	container  string
+	timestamps bool
 	// received counts the records this stream delivered. The lines live in the
 	// logs view, which bounds them.
 	received int
@@ -338,6 +344,11 @@ type logState struct {
 	// timestamps keeps the generations, so only this tells the old stream's
 	// replies from the new one's.
 	streamID uint64
+	// capture collects records of an in-flight pod log stream up to the cache
+	// limits; once overflowed it is dropped and the stream is not cached.
+	capture         []core.LogRecord
+	captureBytes    int
+	captureOverflow bool
 }
 
 // NewRoot builds the root model. The reader's optional interfaces enable
@@ -654,6 +665,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(m.startDetailFetch(), m.restartEvents())
 			}
 			return m, m.startDetailFetch()
+		}
+		if m.route == RouteLogs && gk.Refresh.Matches(key) && !m.textEntryActive() {
+			return m, m.refreshLogs()
 		}
 		if m.route == RouteDetail && gk.Actions.Matches(key) && !m.textEntryActive() {
 			if m.detailState.archived {
@@ -1273,6 +1287,8 @@ func (m *Root) back() tea.Cmd {
 		m.cancelInflight("logs")
 		m.cancelInflight("logsources")
 		m.logState.running = false
+		m.logState.capture = nil
+		m.logState.captureBytes = 0
 		// The zero value, RouteList, covers logs opened with no recorded origin.
 		target := m.logsFrom
 		if target != RouteDetail && target != RouteList {
@@ -1280,7 +1296,13 @@ func (m *Root) back() tea.Cmd {
 		}
 		m.route = target
 		// Opening logs canceled the Explain read and the event streams; restart them.
-		return m.syncSections()
+		cmd := m.syncSections()
+		if target == RouteDetail && !m.detailState.archived && m.selection.UID != "" &&
+			!m.detailState.loading && (m.detailState.dirty || m.detailStaleAgainstList()) {
+			m.detailState.dirty = false
+			return tea.Batch(cmd, m.startDetailFetch())
+		}
+		return cmd
 	case RouteDetail:
 		m.cancelInflight("detail")
 		m.stopExplainLog()
@@ -1360,11 +1382,16 @@ func (m *Root) cachedWorkflowFresh(cached core.Workflow) bool {
 // openLogs opens the logs pane and records the route it was opened from. A
 // pod or container switch inside logs keeps the original origin.
 func (m *Root) openLogs(msg OpenLogsMsg) tea.Cmd {
+	return m.openLogsWithCache(msg, true)
+}
+
+func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 	if msg.Container == "" {
 		msg.Container = "main"
 	}
-	// Reopening the running stream's workflow and container does nothing.
-	if m.route == RouteLogs && m.logState.running && m.logState.ref == msg.Ref && m.logState.container == msg.Container {
+	// Reopening the running stream's workflow, pod and container does nothing.
+	if useCache && m.route == RouteLogs && m.logState.running && m.logState.ref == msg.Ref &&
+		m.logState.podName == msg.PodName && m.logState.container == msg.Container {
 		return nil
 	}
 	if m.route != RouteLogs {
@@ -1379,15 +1406,131 @@ func (m *Root) openLogs(msg OpenLogsMsg) tea.Cmd {
 	m.selection = msg.Ref
 	m.selGen++
 	m.route = RouteLogs
-	m.logState = logState{ref: msg.Ref, container: msg.Container, running: true, archived: archived}
 	prev := m.logsView
 	m.logsView = logs.NewModel(msg.Ref, msg.PodName, msg.Container)
 	m.logsView.SetTheme(m.theme)
 	m.logsView.SetPipeCommand(m.pipeCommand)
 	m.logsView.KeepViewPrefs(prev)
+	ts := m.logsView.Timestamps()
+	if useCache && msg.PodName != "" && m.nodeLogImmutable(msg.Ref, msg.PodName, archived) {
+		key := logCacheKey{ref: msg.Ref, podName: msg.PodName, container: msg.Container, timestamps: ts}
+		if recs, ok := m.logCache.get(key); ok {
+			m.cancelInflight("logs")
+			m.cancelInflight("logsources")
+			m.logState = logState{
+				ref:        msg.Ref,
+				podName:    msg.PodName,
+				container:  msg.Container,
+				timestamps: ts,
+				received:   len(recs),
+				running:    false,
+				archived:   archived,
+			}
+			m.logsView.ApplyRecords(recs)
+			m.logsView.SetPhase(logs.PhaseEnded)
+			return nil
+		}
+	}
+	m.logState = logState{
+		ref:        msg.Ref,
+		podName:    msg.PodName,
+		container:  msg.Container,
+		timestamps: ts,
+		running:    true,
+		archived:   archived,
+	}
 	stream := m.startLogStream(msg)
 	m.beginSpan("first_log", "logs")
 	return tea.Batch(stream, m.startLogSources(msg))
+}
+
+// refreshLogs drops any cached copy of the active log context and streams fresh.
+func (m *Root) refreshLogs() tea.Cmd {
+	if m.route != RouteLogs || m.logsView == nil {
+		return nil
+	}
+	ref := m.logsView.Ref()
+	pod, container := m.logsView.Context()
+	if pod != "" {
+		m.logCache.delete(logCacheKey{ref: ref, podName: pod, container: container, timestamps: m.logsView.Timestamps()})
+	}
+	return m.openLogsWithCache(OpenLogsMsg{Ref: ref, PodName: pod, Container: container}, false)
+}
+
+// workflowFor returns the best cached or currently loaded detail for ref.
+func (m *Root) workflowFor(ref core.Ref) (core.Workflow, bool) {
+	if m.detailState.workflow.Summary.Ref.UID == ref.UID && ref.UID != "" {
+		return m.detailState.workflow, true
+	}
+	return m.detailCache.get(ref)
+}
+
+// nodeLogImmutable reports whether podName's logs are finished and safe to
+// serve from or store in logCache.
+func (m *Root) nodeLogImmutable(ref core.Ref, podName string, archived bool) bool {
+	if ref.UID == "" || podName == "" {
+		return false
+	}
+	if archived {
+		return true
+	}
+	listKnown, listFinished := false, false
+	listRV := ""
+	for _, it := range m.listState.items {
+		if it.Ref.UID == ref.UID {
+			listKnown = true
+			listFinished = core.FinishedPhase(it.Phase)
+			listRV = it.ResourceVersion
+			break
+		}
+	}
+	if listKnown && listFinished {
+		return true
+	}
+	wf, ok := m.workflowFor(ref)
+	if !ok {
+		return false
+	}
+	if !listKnown && core.FinishedPhase(wf.Summary.Phase) {
+		return true
+	}
+	// If the list reports a newer version of a running workflow than detail
+	// holds, wait until detail catches up so a retried pod is never stale.
+	if listKnown && !listFinished && listRV != "" && wf.Summary.ResourceVersion != "" && listRV != wf.Summary.ResourceVersion {
+		return false
+	}
+	matched := false
+	for _, n := range wf.Nodes {
+		if n.PodName == podName {
+			if !core.FinishedPhase(n.Phase) {
+				return false
+			}
+			matched = true
+		}
+	}
+	return matched
+}
+
+// detailStaleAgainstList reports whether the current list snapshot holds a
+// newer summary for the open workflow than detailState has loaded.
+func (m *Root) detailStaleAgainstList() bool {
+	if m.selection.UID == "" || m.detailState.archived {
+		return false
+	}
+	cur := m.detailState.workflow.Summary
+	if cur.Ref.UID != m.selection.UID {
+		return false
+	}
+	for _, it := range m.listState.items {
+		if it.Ref.UID != m.selection.UID {
+			continue
+		}
+		if it.ResourceVersion != "" && cur.ResourceVersion != "" {
+			return it.ResourceVersion != cur.ResourceVersion
+		}
+		return it.Phase != cur.Phase || it.Suspended != cur.Suspended || it.Progress != cur.Progress
+	}
+	return false
 }
 
 // startLogSources gives a workflow-wide log pane the step each pod ran, so
@@ -1420,9 +1563,27 @@ func (m *Root) reopenLogs(msg logs.TimestampsIntent) tea.Cmd {
 		return nil
 	}
 	pod, container := m.logsView.Context()
-	m.logState.running = true
+	ts := m.logsView.Timestamps()
+	m.logState.podName = pod
+	m.logState.container = container
+	m.logState.timestamps = ts
 	m.logState.lastErr = nil
 	m.logState.canceled = false
+	m.logState.capture = nil
+	m.logState.captureBytes = 0
+	m.logState.captureOverflow = false
+	if pod != "" && m.nodeLogImmutable(msg.Ref, pod, m.logState.archived) {
+		key := logCacheKey{ref: msg.Ref, podName: pod, container: container, timestamps: ts}
+		if recs, ok := m.logCache.get(key); ok {
+			m.cancelInflight("logs")
+			m.logState.running = false
+			m.logState.received += len(recs)
+			m.logsView.ApplyRecords(recs)
+			m.logsView.SetPhase(logs.PhaseEnded)
+			return nil
+		}
+	}
+	m.logState.running = true
 	return m.startLogStream(OpenLogsMsg{Ref: msg.Ref, PodName: pod, Container: container})
 }
 
@@ -1436,7 +1597,7 @@ func (m *Root) startListGeneration() tea.Cmd {
 	m.listState.loading = true
 	m.listState.polledAt = m.deps.clock.Now()
 	ctx, cancel := context.WithCancel(context.Background())
-	g := genStamp{Conn: m.connGen, Sel: m.selGen}
+	g := genStamp{Conn: m.connGen, List: m.listGen}
 	id := m.ids.newID()
 	m.setInflight("list", id, cancel)
 	cmd := m.deps.listCmd(ctx, g, id)
@@ -1484,11 +1645,12 @@ func (m *Root) startLogStream(msg OpenLogsMsg) tea.Cmd {
 // handleListLoaded applies a list result unless it is stale.
 func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	m.clearInflight("list", msg.RequestID)
+	m.listState.loading = m.hasInflight("list")
 	if msg.Canceled {
 		// A canceled collection is always stale.
 		return nil
 	}
-	if msg.Conn != m.connGen || msg.Sel != m.selGen {
+	if msg.Conn != m.connGen || msg.List != m.listGen {
 		return nil // stale: discard
 	}
 	m.endSpan("first_list", msg.RequestID, msg.Err != nil)
@@ -1530,13 +1692,28 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 		status = workflowlist.StatusIncomplete
 	}
 	m.listView.SetStatus(status, "", 0)
+	var detailCmd tea.Cmd
+	if m.detailStaleAgainstList() {
+		switch m.route {
+		case RouteDetail:
+			if m.detailState.loading {
+				m.detailState.dirty = true
+			} else {
+				detailCmd = m.startDetailFetch()
+			}
+		case RouteLogs:
+			if m.logsFrom == RouteDetail {
+				m.detailState.dirty = true
+			}
+		}
+	}
 	if terminalWatchMode(m.watchMode) {
-		return notices
+		return tea.Batch(notices, detailCmd)
 	}
 	if m.deps.watcher != nil {
-		return tea.Batch(notices, m.startWatch(), m.armTick())
+		return tea.Batch(notices, detailCmd, m.startWatch(), m.armTick())
 	}
-	return tea.Batch(notices, m.armTick())
+	return tea.Batch(notices, detailCmd, m.armTick())
 }
 
 // listErrorStatus picks how the list shows a failed collection: stale rows,
@@ -1584,6 +1761,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 		st.dirty = false
 		if msg.Err.Kind == core.ErrNotFound {
 			m.detailCache.deleteUID(msg.Ref.UID)
+			m.logCache.deleteUID(msg.Ref.UID)
 			st.notFound = true
 			st.lastErr = nil
 			st.loading = false
@@ -1608,6 +1786,11 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 	st.lastErr = nil
 	st.notFound = false
 	m.detailCache.put(msg.Workflow)
+	for _, n := range msg.Workflow.Nodes {
+		if n.PodName != "" && !core.FinishedPhase(n.Phase) {
+			m.logCache.deletePod(msg.Workflow.Summary.Ref.UID, n.PodName)
+		}
+	}
 	// Keep the list row in sync with the detail just read.
 	if !st.archived {
 		for i := range m.listState.items {
@@ -1646,10 +1829,29 @@ func (m *Root) handleLogRecord(msg logRecordMsg) tea.Cmd {
 	if m.logsView != nil && len(msg.Records) > 0 {
 		m.logsView.ApplyRecords(msg.Records)
 	}
+	if len(msg.Records) > 0 && st.podName != "" && st.ref.UID != "" && !st.captureOverflow {
+		for _, r := range msg.Records {
+			st.captureBytes += len(r.Content)
+			if len(st.capture)+1 > logCacheMaxEntryLines || st.captureBytes > logCacheMaxEntryBytes {
+				st.captureOverflow = true
+				st.capture = nil
+				st.captureBytes = 0
+				break
+			}
+			st.capture = append(st.capture, r)
+		}
+	}
 	if msg.Done {
 		st.running = false
 		st.lastErr = msg.Err
 		st.canceled = msg.Canceled
+		if !msg.Canceled && msg.Err == nil && !st.captureOverflow && len(st.capture) > 0 &&
+			st.podName != "" && m.nodeLogImmutable(st.ref, st.podName, st.archived) {
+			key := logCacheKey{ref: st.ref, podName: st.podName, container: st.container, timestamps: st.timestamps}
+			m.logCache.put(key, st.capture, st.captureBytes)
+		}
+		st.capture = nil
+		st.captureBytes = 0
 		if m.logsView != nil {
 			switch {
 			case msg.Canceled:

@@ -10,9 +10,14 @@
 - Faster networking over `kubectl port-forward`: HTTP/2 multiplexing and larger
   connection pools for unary requests, single-pass gate scans skipped when no
   workflows are running, larger list page sizes, field projections on watch,
-  action preflight/read-back, watched workflows and log labels, an in-memory
-  workflow detail cache, coalesced watch-triggered detail fetches, fewer
-  redundant list/kind/namespace refetches, and single-pod event stream filtering.
+  action preflight/read-back, watched workflows and log labels, in-memory caches
+  for workflow details and finished node logs, coalesced watch-triggered detail
+  fetches, fewer redundant list/kind/namespace refetches, and single-pod event
+  stream filtering.
+- Workflow detail refreshes more reliably when a workflow suspends or resumes:
+  opening a workflow or viewing logs no longer discards an in-flight list or
+  watch-recovery refresh, and changes missed during a watch reconnect or while
+  reading logs trigger a detail refresh automatically.
 
 ## 0.9.1
 
