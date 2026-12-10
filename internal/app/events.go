@@ -58,9 +58,10 @@ type eventStream struct {
 
 // eventsSession is the events being streamed for one workflow.
 type eventsSession struct {
-	ref     core.Ref
-	active  bool
-	streams [eventStreamCount]eventStream
+	ref         core.Ref
+	active      bool
+	podSelector string
+	streams     [eventStreamCount]eventStream
 }
 
 type eventsMsg struct {
@@ -97,8 +98,18 @@ func (m *Root) syncEvents() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	podSelector := m.podEventFieldSelector(intent.Ref)
 	if m.events.active && m.events.ref == intent.Ref {
-		return nil
+		if m.events.podSelector == podSelector || m.deps.eventWatcher == nil {
+			return nil
+		}
+		// A retried single-pod workflow widens back to all pods; restart the
+		// pod stream from the beginning so events for new pods are not missed.
+		m.events.podSelector = podSelector
+		m.events.streams[eventStreamPods].rv = ""
+		cmd := m.startEventStream(eventStreamPods)
+		m.reportEvents()
+		return cmd
 	}
 	// Keep attempts distinct so replies from paused streams remain stale.
 	var kept [eventStreamCount]eventStream
@@ -106,9 +117,12 @@ func (m *Root) syncEvents() tea.Cmd {
 		for i, st := range m.events.streams {
 			kept[i] = eventStream{rv: st.rv, attempt: st.attempt}
 		}
+		if m.events.podSelector != podSelector {
+			kept[eventStreamPods].rv = ""
+		}
 	}
 	m.stopEvents()
-	m.events = eventsSession{ref: intent.Ref, active: true, streams: kept}
+	m.events = eventsSession{ref: intent.Ref, active: true, podSelector: podSelector, streams: kept}
 	if m.deps.eventWatcher == nil {
 		for i := range m.events.streams {
 			m.events.streams[i].state = eventStopped

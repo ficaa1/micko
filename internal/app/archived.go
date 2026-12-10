@@ -16,7 +16,7 @@ import (
 // archivePageSize and archiveCap bound one collection of the archive: the
 // list reads the newest pages only and says so.
 const (
-	archivePageSize = 300
+	archivePageSize = 100
 	archiveCap      = 300
 )
 
@@ -85,7 +85,7 @@ func (m *Root) openArchived(ref core.Ref) tea.Cmd {
 	m.selGen++
 	m.route = RouteDetail
 	m.detailView.SetArchived(true)
-	if cached, ok := m.detailCache.get(ref); ok {
+	if cached, ok := m.detailCache.getArchived(ref); ok {
 		m.detailState = detailState{ref: ref, workflow: cached, archived: true}
 		m.detailView.SetWorkflow(cached, m.deps.clock.Now())
 		return m.syncSections()

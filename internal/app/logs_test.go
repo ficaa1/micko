@@ -261,16 +261,25 @@ func TestNodeLogCache(t *testing.T) {
 		t.Fatalf("cached view missing records: received=%d lines=%v", m.logState.received, m.logsView.RawLines())
 	}
 
-	// Toggling timestamps misses on the new variant, then hits when toggling back.
+	// Toggling timestamps misses on the new variant, then hits when toggling back
+	// and ignores any late records or cancellation from the replaced stream.
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 	deliver(m, cmd)
 	if got := len(rl.all()); got != 2 {
 		t.Fatalf("timestamps on streams = %d, want 2", got)
 	}
+	oldID := m.logState.streamID
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 	deliver(m, cmd)
 	if got := len(rl.all()); got != 2 {
 		t.Fatalf("timestamps off cache hit streams = %d, want 2", got)
+	}
+	if m.logState.streamID == oldID {
+		t.Fatal("cached reopen kept the previous stream ID")
+	}
+	m.Update(logRecordMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, RequestID: oldID, Done: true, Canceled: true})
+	if m.logState.canceled {
+		t.Fatal("late cancellation from replaced stream marked cached reopen canceled")
 	}
 
 	// Explicit r drops the cached entry and streams fresh.
@@ -291,6 +300,21 @@ func TestNodeLogCache(t *testing.T) {
 	deliver(m, m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-run", Container: "main"}))
 	if got := len(rl.all()); got != 6 {
 		t.Fatalf("running node streams = %d, want 6", got)
+	}
+
+	// A delayed old stream reply cannot repopulate the cache after invalidation.
+	m.logCache.deleteUID(wf.Summary.Ref.UID)
+	m.openLogs(OpenLogsMsg{Ref: wf.Summary.Ref, PodName: "wf-1-done", Container: "main"})
+	staleID := m.logState.streamID
+	m.logCache.deleteUID(wf.Summary.Ref.UID)
+	m.Update(logRecordMsg{
+		genStamp:  genStamp{Conn: m.connGen, Sel: m.selGen},
+		RequestID: staleID,
+		Records:   []core.LogRecord{{Content: "stale-attempt", PodName: "wf-1-done", Container: "main"}},
+		Done:      true,
+	})
+	if _, ok := m.logCache.get(logCacheKey{ref: wf.Summary.Ref, podName: "wf-1-done", container: "main"}); ok {
+		t.Fatal("delayed stream repopulated log cache after invalidation")
 	}
 
 	// Switching namespace clears the log cache.

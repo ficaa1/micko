@@ -312,6 +312,20 @@ func TestEventsReconnectRules(t *testing.T) {
 	if s := screen(m); !strings.Contains(s, "this Argo server does not stream events") {
 		t.Errorf("the status does not say the server has no stream:\n%s", s)
 	}
+
+	// Retrying a finished single-pod workflow widens the pod event stream back to all pods.
+	retried := m.detailState.workflow
+	retried.Summary.Phase = "Running"
+	m.detailState.workflow = retried
+	m.detailView.SetWorkflow(retried, m.deps.clock.Now())
+	if cmd := m.syncEvents(); cmd == nil {
+		t.Fatal("widening pod selector did not restart the pod event stream")
+	} else {
+		m, _ = pump(m, 100*time.Millisecond, cmd)
+	}
+	if r := last(); r.FieldSelector != "involvedObject.kind=Pod" || r.ResourceVersion != "" {
+		t.Errorf("widened pod stream = %+v, want all pods from empty RV", r)
+	}
 }
 
 // A backend without an event stream says so instead of spinning.

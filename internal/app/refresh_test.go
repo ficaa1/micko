@@ -243,7 +243,9 @@ func TestDetailCacheAndWatchCoalescing(t *testing.T) {
 		t.Fatalf("list refresh did not update open detail: gets=%d want=%d rv=%q", f.GetCalls, beforeGets+1, m.detailState.workflow.Summary.ResourceVersion)
 	}
 
-	// Watch events arriving while viewing logs mark detail dirty and refetch on esc.
+	// Watch events arriving while viewing logs mark detail dirty and refetch on esc,
+	// even if an older detail fetch was in flight when logs opened.
+	m.startDetailFetch()
 	deliver(m, m.openLogs(OpenLogsMsg{Ref: running.Summary.Ref, Container: "main"}))
 	running.Summary.ResourceVersion = "24"
 	f.Workflows[running.Summary.Ref] = running
@@ -255,5 +257,25 @@ func TestDetailCacheAndWatchCoalescing(t *testing.T) {
 	deliver(m, m.back())
 	if f.GetCalls != beforeGets+1 || m.detailState.workflow.Summary.ResourceVersion != "24" {
 		t.Fatalf("returning from logs did not refresh dirty detail: gets=%d want=%d rv=%q", f.GetCalls, beforeGets+1, m.detailState.workflow.Summary.ResourceVersion)
+	}
+
+	// A superseded list reply with an older request ID is dropped even under the same listGen.
+	older := m.startListGeneration()
+	newer := m.startListGeneration()
+	deliver(m, newer)
+	oldMsg := runCmd(older)[0].(listLoadedMsg)
+	oldMsg.Page.Items = nil
+	m.Update(oldMsg)
+	if len(m.listState.items) == 0 {
+		t.Fatal("superseded list reply overwrote newer snapshot")
+	}
+
+	// Archived detail never reuses a cached live running workflow.
+	archivedCopy := running
+	archivedCopy.Summary.Phase = "Succeeded"
+	f.ArchivedWorkflows = []core.Workflow{archivedCopy}
+	deliver(m, m.openArchived(running.Summary.Ref))
+	if m.detailState.workflow.Summary.Phase != "Succeeded" {
+		t.Fatalf("openArchived reused live cached phase %q, want Succeeded", m.detailState.workflow.Summary.Phase)
 	}
 }

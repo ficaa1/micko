@@ -18,8 +18,9 @@ const (
 )
 
 type detailCacheEntry struct {
-	ref core.Ref
-	wf  core.Workflow
+	ref      core.Ref
+	wf       core.Workflow
+	archived bool
 }
 
 // detailCache is a bounded MRU cache of recently fetched workflow details,
@@ -29,8 +30,19 @@ type detailCache struct {
 }
 
 func (c *detailCache) get(ref core.Ref) (core.Workflow, bool) {
+	return c.getWithMode(ref, false)
+}
+
+func (c *detailCache) getArchived(ref core.Ref) (core.Workflow, bool) {
+	return c.getWithMode(ref, true)
+}
+
+func (c *detailCache) getWithMode(ref core.Ref, archivedOnly bool) (core.Workflow, bool) {
 	for i := len(c.entries) - 1; i >= 0; i-- {
 		if c.entries[i].ref == ref {
+			if archivedOnly && !c.entries[i].archived {
+				return core.Workflow{}, false
+			}
 			e := c.entries[i]
 			if i != len(c.entries)-1 {
 				copy(c.entries[i:], c.entries[i+1:])
@@ -42,24 +54,25 @@ func (c *detailCache) get(ref core.Ref) (core.Workflow, bool) {
 	return core.Workflow{}, false
 }
 
-func (c *detailCache) put(wf core.Workflow) {
+func (c *detailCache) put(wf core.Workflow, archived bool) {
 	ref := wf.Summary.Ref
 	if ref.UID == "" {
 		return
 	}
+	entry := detailCacheEntry{ref: ref, wf: wf, archived: archived}
 	for i := range c.entries {
 		if c.entries[i].ref == ref {
 			copy(c.entries[i:], c.entries[i+1:])
-			c.entries[len(c.entries)-1] = detailCacheEntry{ref: ref, wf: wf}
+			c.entries[len(c.entries)-1] = entry
 			return
 		}
 	}
 	if len(c.entries) >= detailCacheCap {
 		copy(c.entries, c.entries[1:])
-		c.entries[len(c.entries)-1] = detailCacheEntry{ref: ref, wf: wf}
+		c.entries[len(c.entries)-1] = entry
 		return
 	}
-	c.entries = append(c.entries, detailCacheEntry{ref: ref, wf: wf})
+	c.entries = append(c.entries, entry)
 }
 
 func (c *detailCache) deleteUID(uid string) {
@@ -68,13 +81,16 @@ func (c *detailCache) deleteUID(uid string) {
 	}
 	for i := range c.entries {
 		if c.entries[i].ref.UID == uid {
-			c.entries = append(c.entries[:i], c.entries[i+1:]...)
+			copy(c.entries[i:], c.entries[i+1:])
+			c.entries[len(c.entries)-1] = detailCacheEntry{}
+			c.entries = c.entries[:len(c.entries)-1]
 			return
 		}
 	}
 }
 
 func (c *detailCache) clear() {
+	clear(c.entries)
 	c.entries = nil
 }
 
@@ -92,10 +108,12 @@ type logCacheEntry struct {
 }
 
 // logCache is a bounded MRU cache of completed pod-scoped log streams, keyed
-// by workflow ref, pod, container and timestamps setting.
+// by workflow ref, pod, container and timestamps setting. epoch bumps on every
+// invalidation so an in-flight stream from before a retry cannot repopulate it.
 type logCache struct {
 	entries    []logCacheEntry
 	totalBytes int
+	epoch      uint64
 }
 
 func (c *logCache) get(key logCacheKey) ([]core.LogRecord, bool) {
@@ -128,7 +146,9 @@ func (c *logCache) put(key logCacheKey, records []core.LogRecord, bytes int) {
 	c.totalBytes += bytes
 	for len(c.entries) > logCacheCap || (len(c.entries) > 1 && c.totalBytes > logCacheMaxTotalBytes) {
 		c.totalBytes -= c.entries[0].bytes
-		c.entries = c.entries[1:]
+		copy(c.entries, c.entries[1:])
+		c.entries[len(c.entries)-1] = logCacheEntry{}
+		c.entries = c.entries[:len(c.entries)-1]
 	}
 }
 
@@ -136,7 +156,9 @@ func (c *logCache) delete(key logCacheKey) {
 	for i := range c.entries {
 		if c.entries[i].key == key {
 			c.totalBytes -= c.entries[i].bytes
-			c.entries = append(c.entries[:i], c.entries[i+1:]...)
+			copy(c.entries[i:], c.entries[i+1:])
+			c.entries[len(c.entries)-1] = logCacheEntry{}
+			c.entries = c.entries[:len(c.entries)-1]
 			return
 		}
 	}
@@ -146,6 +168,7 @@ func (c *logCache) deleteUID(uid string) {
 	if uid == "" {
 		return
 	}
+	c.epoch++
 	kept := c.entries[:0]
 	for _, e := range c.entries {
 		if e.key.ref.UID == uid {
@@ -154,6 +177,7 @@ func (c *logCache) deleteUID(uid string) {
 		}
 		kept = append(kept, e)
 	}
+	clear(c.entries[len(kept):])
 	c.entries = kept
 }
 
@@ -161,6 +185,7 @@ func (c *logCache) deletePod(uid, podName string) {
 	if uid == "" || podName == "" {
 		return
 	}
+	c.epoch++
 	kept := c.entries[:0]
 	for _, e := range c.entries {
 		if e.key.ref.UID == uid && e.key.podName == podName {
@@ -169,10 +194,13 @@ func (c *logCache) deletePod(uid, podName string) {
 		}
 		kept = append(kept, e)
 	}
+	clear(c.entries[len(kept):])
 	c.entries = kept
 }
 
 func (c *logCache) clear() {
+	c.epoch++
+	clear(c.entries)
 	c.entries = nil
 	c.totalBytes = 0
 }

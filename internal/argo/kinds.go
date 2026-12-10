@@ -16,7 +16,7 @@ import (
 // fields projection, and without a node map they are small.
 
 // kindPageSize is the page each kind list asks for.
-const kindPageSize = 500
+const kindPageSize = 200
 
 // kindMaxPages bounds one collection. A continuation token that never ends
 // would otherwise hold the refresh forever; past this bound the list is

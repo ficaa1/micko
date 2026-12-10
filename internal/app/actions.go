@@ -326,9 +326,22 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 	if msg.Result.Action == core.ActionDelete {
 		m.detailCache.deleteUID(msg.Result.Target.UID)
 		m.logCache.deleteUID(msg.Result.Target.UID)
+		if msg.Result.Outcome == core.ActionConfirmed {
+			for i := range m.listState.items {
+				if m.listState.items[i].Ref.UID == msg.Result.Target.UID {
+					m.listState.items = append(m.listState.items[:i], m.listState.items[i+1:]...)
+					m.listView.SetItems(m.listState.items, m.deps.clock.Now())
+					break
+				}
+			}
+		}
 		if m.route == RouteDetail {
 			m.actionFromMarks = false
-			return m.back()
+			cmd := m.back()
+			if msg.Result.Outcome != core.ActionConfirmed && cmd == nil && !m.listState.loading && !terminalWatchMode(m.watchMode) {
+				return m.startListGeneration()
+			}
+			return cmd
 		}
 	}
 	if msg.Result.Action == core.ActionRetry {
