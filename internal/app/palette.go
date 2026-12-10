@@ -16,8 +16,8 @@ type command struct {
 	palette.Command
 	// args returns the argument's completions; nil when there are none.
 	args func(m *Root) []string
-	// run executes the command with the trimmed argument, empty when none was
-	// typed. It gets a non-empty arg only when Arg is set.
+	// run executes the command with the trimmed argument, if supplied.
+	// It gets a non-empty arg only when Arg is set.
 	run func(m *Root, arg string) tea.Cmd
 }
 
