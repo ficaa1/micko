@@ -39,9 +39,10 @@ profiles:
     tokenEnv: MICKO_TOKEN
 ```
 
-Run `micko` to choose a profile from the picker, or
-`micko --profile dev` to connect straight away. `P` switches profile
-at any time; a switch is a full reconnection.
+Run `micko` to connect to `currentProfile` (or open the picker when multiple
+profiles have no `currentProfile`), or `micko --profile dev` to choose a
+profile explicitly. `P` switches profile at any time; a switch is a full
+reconnection.
 
 With `kubeContext` and `service` set, micko runs `kubectl port-forward` for
 you on a free loopback port and closes it on exit; it needs `kubectl` on PATH
@@ -67,8 +68,8 @@ server mode still rejects any configured token source.
 
 HTTPS verifies certificates; `caFile` or `--ca-file` selects a PEM CA bundle, and
 `insecureSkipTLSVerify: true` (or `--insecure-skip-tls-verify`) turns verification
-off with a warning. Redirects are rejected. Never put a literal token in a
-command line or a committed config.
+off. Plain HTTP is allowed when configured, and redirects are rejected. Never
+put a literal token in a command line or a committed config.
 
 ## Features
 
@@ -373,7 +374,7 @@ the floor.
 | `--refresh-interval DURATION` | Poll interval, default `5s`, from `1s` to `10m` |
 | `--read-only` | Turn off all write actions |
 | `--insecure-skip-tls-verify` | Disable TLS certificate verification |
-| `--redact-values` | Open every workflow with parameter and output values hidden |
+| `--redact-values` | Start with parameter and output values hidden (`v` toggles for the session) |
 | `--skin NAME` | Colour skin, overriding the config file |
 | `--mascot`, `--mascot=floor` | Put Mićko on the pane, perched or on the floor |
 | `--debug` | Emit sanitized lifecycle diagnostics |

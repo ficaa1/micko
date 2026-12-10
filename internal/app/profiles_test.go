@@ -17,14 +17,23 @@ import (
 
 // fakeConnector records the profiles asked for and the connections closed.
 type fakeConnector struct {
-	asked  []string
-	err    error
-	closed int
-	states chan ConnectionStateMsg
+	asked   []string
+	err     error
+	closed  int
+	states  chan ConnectionStateMsg
+	lastCtx context.Context
+	onStart func()
 }
 
 func (c *fakeConnector) Connect(ctx context.Context, profile string) (*Connection, error) {
 	c.asked = append(c.asked, profile)
+	c.lastCtx = ctx
+	if c.onStart != nil {
+		c.onStart()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -124,6 +133,24 @@ func TestStartupProfileSelection(t *testing.T) {
 			}
 		})
 	}
+	t.Run("quit cancels in-flight startup connect", func(t *testing.T) {
+		m := newRoot(nil, "", time.Second)
+		conn := &fakeConnector{onStart: func() { m.quit() }}
+		m.SetConnector(conn)
+		m.SetProfiles(ProfileList{Items: []profiles.Item{{Name: "dev"}}})
+		cmd := m.Init()
+		for _, msg := range runCmd(cmd) {
+			if p, ok := msg.(profileConnectedMsg); ok {
+				m.Update(p)
+			}
+		}
+		if conn.lastCtx == nil || conn.lastCtx.Err() == nil {
+			t.Fatal("quit did not cancel the in-flight profile connect context")
+		}
+		if m.connected() {
+			t.Fatal("a canceled startup connect installed a connection")
+		}
+	})
 }
 
 func TestCapitalPOpensThePickerOnEveryRoute(t *testing.T) {

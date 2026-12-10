@@ -313,6 +313,19 @@ func TestConnectionLossBlocksActionsButStaleListDoesNot(t *testing.T) {
 	if cmd := m.startAction(req); cmd == nil {
 		t.Fatal("reconnecting did not open the action gate")
 	}
+	m.cancelInflight("action")
+
+	// Losing the connection after opening confirmation refuses cleanly instead of sticking.
+	keys(m, "a", "r")
+	m.SetConnectionState(false, "")
+	deliver(m, keys(m, "enter"))
+	if m.actionView.State() != actions.StateOutcome || !strings.Contains(m.actionView.View().Content, "REFUSED") {
+		t.Fatalf("lost connection during confirm: state=%v\n%s", m.actionView.State(), m.actionView.View().Content)
+	}
+	keys(m, "esc")
+	if m.actionView.State() != actions.StateIdle {
+		t.Fatalf("esc did not close refused pane: state=%v", m.actionView.State())
+	}
 }
 
 // The result of an earlier attempt never changes the pane of a later one.

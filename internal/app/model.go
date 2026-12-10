@@ -120,6 +120,7 @@ type Root struct {
 	journalWarned bool
 	// connectionReady gates mutations; data stays on screen while it is false.
 	connectionReady  bool
+	listNeedsRefresh bool
 	connectionTarget string
 
 	// rawMode renders the active pane's whole content with no border and no
@@ -433,6 +434,9 @@ type ConnectionStateMsg struct {
 // keeps the last snapshot on screen and blocks actions until it reconnects.
 func (m *Root) SetConnectionState(ready bool, target string) {
 	m.connectionReady = ready
+	if !ready {
+		m.listNeedsRefresh = true
+	}
 	if target != "" {
 		m.connectionTarget = target
 	}
@@ -704,7 +708,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.kindStates[m.route].loading {
 				cmds = append(cmds, m.startKindFetch(m.route))
 			}
-			if m.connectionReady && m.listState.lastErr != nil && !m.listState.loading && !terminalWatchMode(m.watchMode) {
+			if m.connectionReady && m.listNeedsRefresh && !m.listState.loading && !terminalWatchMode(m.watchMode) {
 				cmds = append(cmds, m.startListGeneration())
 			}
 			return m, tea.Batch(append(cmds, m.armTick())...)
@@ -727,8 +731,8 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pollDue(m.detailState.polledAt, m.watchLive() && m.inSnapshot(m.selection.UID)) {
 			cmds = append(cmds, m.startDetailFetch())
 		}
-		// Recollect a failed list snapshot off its route once the connection is up.
-		if m.connectionReady && m.listState.lastErr != nil && !m.listState.loading {
+		// Recollect a stale list snapshot off its route once the connection is up.
+		if m.connectionReady && m.listNeedsRefresh && !m.listState.loading {
 			cmds = append(cmds, m.startListGeneration())
 		}
 		return m, tea.Batch(append(cmds, m.armTick())...)
@@ -1444,6 +1448,7 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	st := &m.listState
 	st.loading = false
 	if msg.Err != nil {
+		m.listNeedsRefresh = true
 		st.lastErr = msg.Err
 		if st.staleSince.IsZero() {
 			st.staleSince = m.deps.clock.Now()
@@ -1461,6 +1466,9 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	}
 	notices := m.notifySnapshot(st.items, msg.Page.Items)
 	st.items = msg.Page.Items
+	if m.connectionReady {
+		m.listNeedsRefresh = false
+	}
 	m.watchRV = msg.Page.ResourceVersion
 	st.incomplete = msg.Capped
 	st.lastErr = nil

@@ -115,6 +115,7 @@ func (m *Root) Adopt(c *Connection) {
 	m.profileCurrent = c.Profile
 	// Without a port-forward there is no lifecycle event, so it starts ready.
 	m.connectionReady = true
+	m.listNeedsRefresh = false
 	m.connectionTarget = ""
 }
 
@@ -162,12 +163,21 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 	}
 	gen := m.connGen
 	connector := m.connector
+	ctx, cancel := context.WithCancel(context.Background())
+	m.setInflight("profile", uint64(gen), cancel)
 	return func() tea.Msg {
+		defer cancel()
 		// Close the old forward first, so two clusters are never forwarded at once.
 		if old != nil && old.Close != nil {
 			old.Close()
 		}
-		c, err := connector.Connect(context.Background(), name)
+		c, err := connector.Connect(ctx, name)
+		if ctx.Err() != nil {
+			if c != nil && c.Close != nil {
+				c.Close()
+			}
+			return profileConnectedMsg{Conn: gen, Profile: name, Err: ctx.Err()}
+		}
 		return profileConnectedMsg{Conn: gen, Profile: name, Connection: c, Err: err}
 	}
 }
@@ -182,6 +192,7 @@ func (m *Root) handleProfileConnected(msg profileConnectedMsg) tea.Cmd {
 		}
 		return nil
 	}
+	m.clearInflight("profile", uint64(msg.Conn))
 	if m.profView != nil {
 		m.profView.SetConnecting("")
 	}

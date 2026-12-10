@@ -75,6 +75,9 @@ func (m *Root) actionExec() actionExec {
 // startAction runs one action as a cancelable command.
 func (m *Root) startAction(req core.ActionRequest) tea.Cmd {
 	if !m.actionsPermitted() {
+		if m.actionView != nil && m.actionView.State() == actions.StateSubmitting {
+			m.actionView.SetOutcome(refusedAction(req))
+		}
 		return nil
 	}
 	if req.Ref.UID == "" || req.Ref.Namespace == "" || req.Ref.Name == "" {
@@ -326,7 +329,17 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 // each result belongs to one request and a lost connection stops the rest
 // before they are sent.
 func (m *Root) startBulk(reqs []core.ActionRequest) tea.Cmd {
-	if !m.actionsPermitted() || len(reqs) == 0 || m.bulk != nil || m.hasInflight("action") {
+	if !m.actionsPermitted() {
+		if m.actionView != nil && m.actionView.State() == actions.StateSubmitting {
+			items := make([]actions.BulkItem, 0, len(reqs))
+			for _, req := range reqs {
+				items = append(items, actions.BulkItem{Result: refusedAction(req), Reason: connectionLostReason})
+			}
+			m.actionView.SetBulkOutcome(items)
+		}
+		return nil
+	}
+	if len(reqs) == 0 || m.bulk != nil || m.hasInflight("action") {
 		return nil
 	}
 	for _, req := range reqs {

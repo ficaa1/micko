@@ -53,6 +53,13 @@ func TestSafetyModesBlockActions(t *testing.T) {
 // including for terminate, delete, and long workflow names in narrow panes.
 func TestConfirmationKeys(t *testing.T) {
 	for _, key := range []string{"c", "esc"} {
+		t.Run("cancel menu "+key, func(t *testing.T) {
+			m := NewWithOptions(core.Ref{Namespace: "workflows", Name: "train", UID: "uid-1"}, Options{AllowActions: true})
+			m.OpenMenu()
+			if cmd := press(m, key); cmd != nil || m.State() != StateIdle {
+				t.Fatalf("menu state=%v command=%v, want idle and no command", m.State(), cmd != nil)
+			}
+		})
 		t.Run("cancel "+key, func(t *testing.T) {
 			m := NewWithOptions(core.Ref{Namespace: "workflows", Name: "train", UID: "uid-1"}, Options{AllowActions: true})
 			m.Open(core.ActionStop)

@@ -477,7 +477,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // Keys are compared case-sensitively so r (resume) and R (retry) stay distinct.
 func (m *Model) updateMenu(key tea.KeyPressMsg) {
 	k := key.String()
-	if shared.Keys.Global.Back.Matches(k) {
+	if shared.Keys.Global.Back.Matches(k) || shared.Keys.Actions.Cancel.Matches(strings.ToLower(k)) {
 		m.Cancel()
 		return
 	}
