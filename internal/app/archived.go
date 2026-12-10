@@ -80,6 +80,9 @@ func (m *Root) openArchived(ref core.Ref) tea.Cmd {
 	if m.route == RouteDetail && m.selection == ref && m.detailState.archived {
 		return nil
 	}
+	if m.route == RouteLogs {
+		m.leaveLogs()
+	}
 	m.detailFrom = m.route
 	m.selection = ref
 	m.selGen++

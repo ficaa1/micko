@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,8 +83,15 @@ func (c *Client) StreamLogs(ctx context.Context, req core.LogRequest, cb func(co
 	if req.TailLines > 0 {
 		query.Set("logOptions.tailLines", fmt.Sprintf("%d", req.TailLines))
 	}
-	if req.Timestamps {
-		query.Set("logOptions.timestamps", "true")
+	query.Set("logOptions.timestamps", "true")
+	if !req.SinceTime.IsZero() {
+		elapsed := c.now().Sub(req.SinceTime)
+		seconds := int64(elapsed / time.Second)
+		if elapsed%time.Second > 0 {
+			seconds++
+		}
+		// Allow for clock skew between the client and the cluster's nodes.
+		query.Set("logOptions.sinceSeconds", strconv.FormatInt(max(1, seconds+60), 10))
 	}
 	httpReq, err := c.newRequest(ctx, path, query)
 	if err != nil {
@@ -343,6 +351,12 @@ func emitRecord(ctx context.Context, req core.LogRequest, content, podName strin
 		Container:  req.Container,
 		Content:    content,
 		ReceivedAt: at,
+	}
+	if stamp, rest, ok := strings.Cut(content, " "); ok {
+		if t, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+			rec.SourceTime = t
+			rec.Content = rest
+		}
 	}
 	return cb(rec)
 }

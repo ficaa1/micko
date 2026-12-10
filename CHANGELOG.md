@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pod and workflow logs you have opened before show saved lines immediately
+  and catch up live. Finished logs open from the saved copy. `ctrl+t` shows or
+  hides timestamps without reloading.
+
 ## 0.9.2
 
 - micko needs at least 60 columns and 12 rows. A smaller terminal shows

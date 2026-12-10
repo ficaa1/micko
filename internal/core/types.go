@@ -187,19 +187,19 @@ type LogRequest struct {
 	PodName string
 	// Container is always sent explicitly; the default "main" stays
 	// visible/editable in the UI, never silently guessed.
-	Container  string
-	Follow     bool
-	Timestamps bool
-	TailLines  int64
+	Container string
+	Follow    bool
+	// SinceTime is the absolute source-time cutoff for a resumed stream.
+	SinceTime time.Time
+	TailLines int64
 }
 
-// LogRecord is one log line delivered by a stream. ReceivedAt is the local
-// receipt time (fake clock or wall clock); source timestamps, when
-// requested, are textual content — LogRecord never fabricates metadata.
+// LogRecord carries the local receipt time and the source time when available.
 type LogRecord struct {
 	PodName    string
 	Container  string
 	Content    string
+	SourceTime time.Time
 	ReceivedAt time.Time
 }
 

@@ -3,6 +3,7 @@ package logs
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -270,35 +271,6 @@ func TestFilterKeepsThePausedLine(t *testing.T) {
 	}
 }
 
-// ctrl+t flips the timestamps request, marks the switch point in the
-// buffer and asks the root to reopen; the retained lines stay.
-func TestTimestampsToggleMarksAndAsks(t *testing.T) {
-	m := testModel(t)
-	m.ApplyRecords([]core.LogRecord{podRec("p", "before")})
-	cmd := m.Update(ctrlT())
-	if cmd == nil {
-		t.Fatal("ctrl+t asked for nothing")
-	}
-	intent, ok := cmd().(TimestampsIntent)
-	if !ok || !intent.On || intent.Ref != testRef() || intent.Container != "main" {
-		t.Fatalf("intent = %#v", intent)
-	}
-	if !m.Timestamps() {
-		t.Fatal("the pane does not record timestamps on")
-	}
-	v := body(m)
-	if !strings.Contains(v, "before") || !strings.Contains(v, "── server timestamps on: stream reopened from the start ──") {
-		t.Fatalf("switch point missing:\n%s", v)
-	}
-	intent = m.Update(ctrlT())().(TimestampsIntent)
-	if intent.On || m.Timestamps() {
-		t.Fatal("a second ctrl+t did not switch timestamps off")
-	}
-	if !strings.Contains(body(m), "server timestamps off") {
-		t.Fatal("the off switch point is not marked")
-	}
-}
-
 // A line wider than the pane pans left and right; the label column stays put.
 func TestPanningShowsTheRestOfALongLine(t *testing.T) {
 	m := testModel(t)
@@ -323,6 +295,20 @@ func TestPanningShowsTheRestOfALongLine(t *testing.T) {
 			t.Fatalf("after %s the line reads %q, want %q", c.key, got, want)
 		}
 	}
+	t.Run("timestamps reset the left edge", func(t *testing.T) {
+		m := testModel(t)
+		record := rec("start " + long)
+		record.SourceTime = time.Date(2026, 9, 7, 10, 0, 0, 137000000, time.UTC)
+		m.ApplyRecords([]core.LogRecord{record})
+		for _, prefix := range []string{"2026-09-07T10:00:00.", "start "} {
+			press(m, '$')
+			m.Update(ctrlT())
+			lines := m.BodyLines()
+			if got := lines[len(lines)-1]; !strings.HasPrefix(got, label+prefix) {
+				t.Errorf("toggled line = %q, want prefix %q", got, label+prefix)
+			}
+		}
+	})
 }
 
 // A new pane for another container keeps wrapping and timestamps, and
@@ -334,8 +320,8 @@ func TestViewPrefsCarryOver(t *testing.T) {
 	prev.Update(ctrlT())
 	next := NewModel(testRef(), "", "sidecar")
 	next.KeepViewPrefs(prev)
-	if !next.wrap || !next.Timestamps() || next.labels {
-		t.Fatalf("prefs lost: wrap=%v ts=%v labels=%v", next.wrap, next.Timestamps(), next.labels)
+	if !next.wrap || !next.timestamps || next.labels {
+		t.Fatalf("prefs lost: wrap=%v ts=%v labels=%v", next.wrap, next.timestamps, next.labels)
 	}
 	pod := NewModel(testRef(), "wf-1-a-1", "main")
 	press(prev, 'L') // labels back on
@@ -346,13 +332,15 @@ func TestViewPrefsCarryOver(t *testing.T) {
 }
 
 // Goldens: labels from the node map, wrapping, the filter and the
-// timestamps switch point, plain.
+// timestamp prefix, plain.
 func TestToggleGoldens(t *testing.T) {
 	build := func() *Model {
 		m := testModel(t)
 		m.SetSources(map[string]string{"wf-1-transform-1": "transform(0)", "wf-1-load-2": "load"})
+		first := podRec("wf-1-transform-1", "2026-09-07T10:00:00Z reading raw-extract (184022 rows)")
+		first.SourceTime = time.Date(2026, 9, 7, 12, 0, 0, 137000000, time.FixedZone("east", 2*60*60))
 		m.ApplyRecords([]core.LogRecord{
-			podRec("wf-1-transform-1", "2026-09-07T10:00:00Z reading raw-extract (184022 rows)"),
+			first,
 			podRec("wf-1-transform-1", "2026-09-07T10:00:03Z ERROR column 'revenue_eur' has 312 nulls; schema requires non-null values in every row"),
 			podRec("wf-1-load-2", `{"level":"warn","msg":"slow insert","rows":184022}`),
 			podRec("wf-1-extra-3", "errors: 0"),
@@ -370,7 +358,6 @@ func TestToggleGoldens(t *testing.T) {
 		},
 		"timestamps": func(m *Model) {
 			m.Update(ctrlT())
-			m.ApplyRecords([]core.LogRecord{podRec("wf-1-transform-1", "2026-09-07T10:00:00.137000000Z 2026-09-07T10:00:00Z reading raw-extract (184022 rows)")})
 		},
 	}
 	for name, setup := range cases {

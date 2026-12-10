@@ -3,10 +3,11 @@ package logs
 import (
 	"strings"
 	"testing"
+
+	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
-// Confirming the context editor switches the pane's container and asks the
-// root to reopen the stream for it. Opening the editor asks for nothing.
+// Confirming the context editor asks the root to open the selected logs.
 func TestContextSwitchEmitsIntent(t *testing.T) {
 	m := testModel(t)
 	if cmd := press(m, 'c'); cmd != nil {
@@ -14,10 +15,10 @@ func TestContextSwitchEmitsIntent(t *testing.T) {
 	}
 	typeInto(m, "x") // the editor is prefilled with "main"
 	cmd := pressKey(m, keyEnter)
-	if cmd == nil || m.contextOn || m.container != "mainx" {
+	if cmd == nil || m.contextOn {
 		t.Fatalf("confirm: cmd=%v open=%v container=%q", cmd != nil, m.contextOn, m.container)
 	}
-	intent, ok := cmd().(SwitchContextIntent)
+	intent, ok := cmd().(shared.OpenLogsMsg)
 	if !ok || intent.Container != "mainx" || intent.PodName != "" || intent.Ref != testRef() {
 		t.Fatalf("intent = %#v", intent)
 	}

@@ -176,21 +176,20 @@ func TestFakeReaderStreamLogs(t *testing.T) {
 			t.Errorf("StreamCancels = %d, want 1", f.StreamCancels)
 		}
 	})
-	t.Run("timestamps are stamped the way the API stamps them", func(t *testing.T) {
+	t.Run("source time and inclusive since time", func(t *testing.T) {
 		at := time.Date(2026, 9, 7, 10, 0, 3, 137000000, time.UTC)
-		f := &FakeReader{StreamSequence: []core.LogRecord{{Content: "hello", ReceivedAt: at}}}
+		f := &FakeReader{StreamSequence: []core.LogRecord{
+			{Content: "before", ReceivedAt: at.Add(-time.Second)},
+			{Content: "first", ReceivedAt: at},
+			{Content: "second", SourceTime: at.Add(time.Second)},
+		}}
 		var got []string
-		for _, ts := range []bool{false, true} {
-			_ = f.StreamLogs(context.Background(), core.LogRequest{Timestamps: ts}, func(r core.LogRecord) error {
-				got = append(got, r.Content)
-				return nil
-			})
-		}
-		if len(got) != 2 || got[0] != "hello" || got[1] != "2026-09-07T10:00:03.137000000Z hello" {
-			t.Fatalf("contents = %q", got)
-		}
-		if f.StreamSequence[0].Content != "hello" {
-			t.Fatal("stamping changed the stored record")
+		err := f.StreamLogs(context.Background(), core.LogRequest{SinceTime: at.Truncate(time.Second)}, func(r core.LogRecord) error {
+			got = append(got, r.SourceTime.Format(time.RFC3339Nano)+" "+r.Content)
+			return nil
+		})
+		if err != nil || strings.Join(got, "\n") != "2026-09-07T10:00:03.137Z first\n2026-09-07T10:00:04.137Z second" {
+			t.Fatalf("resume = %q, err = %v", got, err)
 		}
 	})
 }

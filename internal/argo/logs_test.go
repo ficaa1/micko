@@ -50,6 +50,7 @@ func TestStreamLogsRecords(t *testing.T) {
 		chunks []string
 		want   []string
 	}{
+		{"source time", []string{line("2026-09-07T10:00:03.123456789Z  indented", "p")}, []string{" indented p"}},
 		{"json lines", []string{string(loadFixture(t, "logs_jsonl.txt"))}, fixture},
 		{"sse", []string{string(loadFixture(t, "logs_sse.txt"))}, fixture},
 		{"split across reads", []string{
@@ -68,6 +69,14 @@ func TestStreamLogsRecords(t *testing.T) {
 			err := logServer(t, http.StatusOK, c.chunks, 5*time.Millisecond).StreamLogs(context.Background(), logRequest, func(r core.LogRecord) error {
 				if r.Container != "main" || r.ReceivedAt.IsZero() {
 					t.Errorf("record = %+v, want the requested container and a receive time", r)
+				}
+				if c.name == "source time" {
+					want := time.Date(2026, 9, 7, 10, 0, 3, 123456789, time.UTC)
+					if !r.SourceTime.Equal(want) {
+						t.Errorf("source time = %v, want %v", r.SourceTime, want)
+					}
+				} else if !r.SourceTime.IsZero() {
+					t.Errorf("unstamped record has source time %v", r.SourceTime)
 				}
 				got = append(got, r.Content+" "+r.PodName)
 				return nil

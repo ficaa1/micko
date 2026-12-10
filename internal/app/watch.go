@@ -152,9 +152,7 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 		}
 	default: // ADDED, MODIFIED, and unknown future types are displayable.
 		if found >= 0 {
-			if core.FinishedPhase(m.listState.items[found].Phase) && !core.FinishedPhase(e.Summary.Phase) {
-				m.logCache.deleteUID(e.Summary.Ref.UID)
-			}
+			m.logCache.evictRetry(m.listState.items[found], e.Summary)
 			notice = m.observe(m.listState.items[found], e.Summary)
 			m.listState.items[found] = e.Summary
 		} else if e.Summary.Ref.UID != "" {
