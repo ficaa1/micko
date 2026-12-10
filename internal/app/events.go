@@ -100,13 +100,14 @@ func (m *Root) syncEvents() tea.Cmd {
 	}
 	podSelector := m.podEventFieldSelector(intent.Ref)
 	if m.events.active && m.events.ref == intent.Ref {
-		if m.events.podSelector == podSelector || m.deps.eventWatcher == nil {
+		// Only restart when widening from a single pod back to all pods; keep
+		// an already-broad stream running when a workflow finishes.
+		if m.events.podSelector == podSelector || podSelector != "involvedObject.kind=Pod" || m.deps.eventWatcher == nil {
 			return nil
 		}
-		// A retried single-pod workflow widens back to all pods; restart the
-		// pod stream from the beginning so events for new pods are not missed.
 		m.events.podSelector = podSelector
 		m.events.streams[eventStreamPods].rv = ""
+		m.events.streams[eventStreamPods].retries = 0
 		cmd := m.startEventStream(eventStreamPods)
 		m.reportEvents()
 		return cmd

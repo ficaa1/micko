@@ -37,12 +37,9 @@ func (c *detailCache) getArchived(ref core.Ref) (core.Workflow, bool) {
 	return c.getWithMode(ref, true)
 }
 
-func (c *detailCache) getWithMode(ref core.Ref, archivedOnly bool) (core.Workflow, bool) {
+func (c *detailCache) getWithMode(ref core.Ref, archived bool) (core.Workflow, bool) {
 	for i := len(c.entries) - 1; i >= 0; i-- {
-		if c.entries[i].ref == ref {
-			if archivedOnly && !c.entries[i].archived {
-				return core.Workflow{}, false
-			}
+		if c.entries[i].ref == ref && c.entries[i].archived == archived {
 			e := c.entries[i]
 			if i != len(c.entries)-1 {
 				copy(c.entries[i:], c.entries[i+1:])
@@ -61,7 +58,7 @@ func (c *detailCache) put(wf core.Workflow, archived bool) {
 	}
 	entry := detailCacheEntry{ref: ref, wf: wf, archived: archived}
 	for i := range c.entries {
-		if c.entries[i].ref == ref {
+		if c.entries[i].ref == ref && c.entries[i].archived == archived {
 			copy(c.entries[i:], c.entries[i+1:])
 			c.entries[len(c.entries)-1] = entry
 			return
@@ -79,14 +76,15 @@ func (c *detailCache) deleteUID(uid string) {
 	if uid == "" {
 		return
 	}
-	for i := range c.entries {
-		if c.entries[i].ref.UID == uid {
-			copy(c.entries[i:], c.entries[i+1:])
-			c.entries[len(c.entries)-1] = detailCacheEntry{}
-			c.entries = c.entries[:len(c.entries)-1]
-			return
+	kept := c.entries[:0]
+	for _, e := range c.entries {
+		if e.ref.UID == uid {
+			continue
 		}
+		kept = append(kept, e)
 	}
+	clear(c.entries[len(kept):])
+	c.entries = kept
 }
 
 func (c *detailCache) clear() {

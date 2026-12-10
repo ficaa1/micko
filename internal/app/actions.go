@@ -334,6 +334,12 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 					break
 				}
 			}
+			// Cancel any pre-delete list request so its older snapshot cannot restore the row.
+			if m.listState.loading {
+				m.cancelInflight("list")
+				m.listState.requestID = m.ids.newID()
+				m.listState.loading = false
+			}
 		}
 		if m.route == RouteDetail {
 			m.actionFromMarks = false

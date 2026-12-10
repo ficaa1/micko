@@ -328,6 +328,8 @@ type detailState struct {
 	dirty bool
 	// polledAt is when the last fetch started.
 	polledAt time.Time
+	// requestID is the latest detail fetch started for this selection.
+	requestID uint64
 }
 
 // logState is the logs route's data and status.
@@ -1632,6 +1634,7 @@ func (m *Root) startDetailFetch() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	g := genStamp{Conn: m.connGen, Sel: m.selGen}
 	id := m.ids.newID()
+	m.detailState.requestID = id
 	m.setInflight("detail", id, cancel)
 	// The tick reads loading to decide whether a refetch is due, so every fetch
 	// sets it, whatever started it.
@@ -1781,6 +1784,9 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 	}
 	if msg.Conn != m.connGen || msg.Sel != m.selGen {
 		return nil // stale
+	}
+	if msg.RequestID != 0 && st.requestID != 0 && msg.RequestID != st.requestID {
+		return nil // superseded by a newer detail fetch
 	}
 	m.endSpan("detail_open", msg.RequestID, msg.Err != nil || msg.Workflow.Summary.Ref.UID != msg.Ref.UID)
 	if msg.Err != nil {
