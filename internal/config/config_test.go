@@ -45,7 +45,7 @@ func TestLoadServerURLs(t *testing.T) {
 		{"no host", "https:///argo", "host"},
 		{"credential query rejected", "https://argo.example.test/?token=abc123", "credential"},
 		{"password query rejected", "https://argo.example.test/?password=hunter2", "credential"},
-		{"plain http non-loopback rejected", "http://argo.example.test", "plain HTTP"},
+		{"plain http non-loopback allowed", "http://argo.example.test", ""},
 		{"valid https with base path", "https://argo.example.test/argo", ""},
 		{"loopback http allowed", "http://127.0.0.1:2746", ""},
 		{"localhost http allowed", "http://localhost:2746", ""},
@@ -281,7 +281,6 @@ func TestLoadRejectedInputs(t *testing.T) {
 		{"flag secret conflict", yamlOneProfile, Options{TokenFile: "/run/secrets/cli-token"}, "mutually exclusive"},
 		{"relative token file", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "tokenFile: relative/path", 1), Options{}, "absolute path"},
 		{"newline env", strings.Replace(yamlOneProfile, "MICKO_TOKEN", `"ARGO\nTOKEN"`, 1), Options{}, "newline"},
-		{"insecure without forward", yamlOneProfile + "    insecureSkipTLSVerify: true\n", Options{}, "only with a kubectl forward"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -318,6 +317,15 @@ func TestLoadForwardTarget(t *testing.T) {
 			}
 		})
 	}
+	t.Run("direct URL with self-signed certificate", func(t *testing.T) {
+		got, err := Load([]byte(yamlOneProfile+"    insecureSkipTLSVerify: true\n"), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.InsecureSkipTLSVerify {
+			t.Fatal("InsecureSkipTLSVerify = false, want true")
+		}
+	})
 }
 
 // Existing conventional files are found; XDG supplies the default when no file exists.

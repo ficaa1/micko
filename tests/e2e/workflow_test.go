@@ -93,7 +93,7 @@ func runE2EWorkflowJourney(t *testing.T, client *e2eClient, spec e2eWorkflowSpec
 	// 6. Delete through the action the delete screen sends, then verify it
 	// is gone.
 	if _, err := client.reader.Execute(ctx, core.ActionRequest{
-		Ref: wf.Summary.Ref, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true, Final: true},
+		Ref: wf.Summary.Ref, Action: core.ActionDelete, Confirmation: core.Confirmation{Confirmed: true},
 	}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

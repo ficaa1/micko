@@ -53,28 +53,76 @@ func profileRoot(t *testing.T, conn *fakeConnector) *Root {
 	return m
 }
 
-// Without a profile the session starts in the picker.
-func TestStartWithNoProfileOpensThePicker(t *testing.T) {
-	m := profileRoot(t, &fakeConnector{})
-	m.Init()
-	if !m.profileDialogOpen() {
-		t.Fatal("the session started without asking which profile to use")
+// Startup connects automatically to currentProfile or a sole profile, and
+// opens the picker only when multiple profiles have no valid currentProfile.
+func TestStartupProfileSelection(t *testing.T) {
+	cases := []struct {
+		name        string
+		list        ProfileList
+		wantConnect string
+	}{
+		{
+			name: "currentProfile connects automatically",
+			list: ProfileList{
+				Items:   []profiles.Item{{Name: "dev"}, {Name: "prod"}},
+				Current: "prod",
+			},
+			wantConnect: "prod",
+		},
+		{
+			name: "sole profile connects automatically",
+			list: ProfileList{
+				Items: []profiles.Item{{Name: "dev"}},
+			},
+			wantConnect: "dev",
+		},
+		{
+			name: "multiple profiles without currentProfile open picker",
+			list: ProfileList{
+				Items: []profiles.Item{{Name: "dev"}, {Name: "prod"}},
+			},
+		},
+		{
+			name: "unknown currentProfile with multiple profiles opens picker",
+			list: ProfileList{
+				Items:   []profiles.Item{{Name: "dev"}, {Name: "prod"}},
+				Current: "missing",
+			},
+		},
+		{
+			name: "config error opens picker without connecting",
+			list: ProfileList{
+				Items:   []profiles.Item{{Name: "dev"}},
+				Current: "dev",
+				Err:     "invalid yaml",
+			},
+		},
 	}
-	if m.connected() {
-		t.Error("a reader was installed before a profile was chosen")
-	}
-}
-
-// currentProfile only places the cursor.
-func TestCurrentProfileOnlyPlacesTheCursor(t *testing.T) {
-	conn := &fakeConnector{}
-	m := profileRoot(t, conn)
-	m.Init()
-	if len(conn.asked) != 0 {
-		t.Fatalf("opening the picker connected to %v", conn.asked)
-	}
-	if got := m.profView.Selected(); got != "prod" {
-		t.Errorf("cursor is on %q, want the file's currentProfile", got)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			conn := &fakeConnector{}
+			m := newRoot(nil, "", time.Second)
+			m.SetConnector(conn)
+			m.SetProfiles(c.list)
+			cmd := m.Init()
+			if !m.profileDialogOpen() {
+				t.Fatal("picker should be open while choosing or connecting")
+			}
+			for _, msg := range runCmd(cmd) {
+				if p, ok := msg.(profileConnectedMsg); ok {
+					m.Update(p)
+				}
+			}
+			if c.wantConnect == "" {
+				if len(conn.asked) != 0 || m.connected() {
+					t.Fatalf("unexpected auto-connect to %v", conn.asked)
+				}
+				return
+			}
+			if len(conn.asked) != 1 || conn.asked[0] != c.wantConnect || !m.connected() || m.profileDialogOpen() {
+				t.Fatalf("asked=%v connected=%v open=%v, want %q connected and picker closed", conn.asked, m.connected(), m.profileDialogOpen(), c.wantConnect)
+			}
+		})
 	}
 }
 
@@ -182,7 +230,12 @@ func TestAFailedSwitchKeepsThePickerOpen(t *testing.T) {
 }
 
 func TestEscQuitsBeforeTheFirstConnection(t *testing.T) {
-	m := profileRoot(t, &fakeConnector{})
+	m := newRoot(nil, "", time.Second)
+	m.SetConnector(&fakeConnector{})
+	m.SetProfiles(ProfileList{
+		Items:      []profiles.Item{{Name: "dev"}, {Name: "prod"}},
+		ConfigPath: "/home/x/.config/micko/config.yaml",
+	})
 	m.Init()
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m.quitting {

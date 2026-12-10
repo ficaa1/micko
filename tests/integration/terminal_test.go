@@ -169,10 +169,14 @@ func quit(t *testing.T, p *PTYProcess, keys ...string) {
 // --version before any screen.
 func TestPTYExits(t *testing.T) {
 	configured := filepath.Join(t.TempDir(), "config.yaml")
-	body := "currentProfile: prod\nprofiles:\n" +
+	body := "profiles:\n" +
 		"  dev:\n    server: https://dev.invalid\n    namespace: workflows\n    tokenEnv: MICKO_TEST\n" +
 		"  prod:\n    server: https://prod.invalid\n    namespace: argo\n    tokenEnv: MICKO_TEST\n"
 	if err := os.WriteFile(configured, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	auto := filepath.Join(t.TempDir(), "auto.yaml")
+	if err := os.WriteFile(auto, []byte("currentProfile: prod\n"+body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -190,6 +194,8 @@ func TestPTYExits(t *testing.T) {
 			[]string{"new profile", "kube context"}, []string{"no profiles configured", "+ new profile", "write them to:"}, []string{"esc"}, true},
 		{"esc from the configured profiles", []string{"--config", configured},
 			[]string{"choose a profile", "https://dev.invalid", "https://prod.invalid"}, nil, []string{"esc"}, true},
+		{"auto-connect from currentProfile", []string{"--config", auto},
+			[]string{"profile: prod", "https://prod.invalid"}, nil, []string{"q"}, true},
 		{"--version", []string{"--version"}, []string{"micko " + buildinfo.Version}, nil, nil, false},
 	}
 	for _, c := range cases {

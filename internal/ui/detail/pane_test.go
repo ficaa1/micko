@@ -209,10 +209,11 @@ func TestReveal(t *testing.T) {
 				{func() {}, true},
 				{func() { press(m, "v") }, false},
 				{func() { m.SetWorkflow(c.wf(), testkit.FixtureEpoch) }, false},
-				{other, true},
+				{other, false},
 				{func() { m.SetRedactByDefault(true) }, false},
 				{func() { press(m, "v") }, true},
-				{func() { m.SetWorkflow(c.wf(), testkit.FixtureEpoch) }, false},
+				{other, true},
+				{func() { m.SetWorkflow(c.wf(), testkit.FixtureEpoch) }, true},
 				{func() { m.SetRedactByDefault(false) }, true},
 			} {
 				step.do()

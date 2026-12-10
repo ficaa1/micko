@@ -65,10 +65,9 @@ func TestDefaultKeysHaveNoCollisions(t *testing.T) {
 			km.Actions.Submit, km.Actions.Suspend, km.Actions.Resume,
 		})},
 		{"workflow action confirmation", []Binding{
-			km.Global.QuitForce, km.Nav.Up, km.Nav.Down, km.Global.Back, km.Actions.Select,
+			km.Global.QuitForce, km.Nav.Up, km.Nav.Down, km.Global.Back,
 			km.Actions.Confirm, km.Actions.Cancel, km.Actions.EditParam, km.Actions.Memoized,
 		}},
-		{"final delete", []Binding{km.Global.QuitForce, km.Actions.DeleteFinal}},
 		{"help overlay", concat([]Binding{km.Global.QuitForce, km.Global.Help, km.Global.Back, km.Global.Quit}, navVertical)},
 		{"raw view", concat([]Binding{km.Global.QuitForce, km.Global.Quit, km.Global.Help, km.Global.Copy}, navPan, []Binding{
 			km.Nav.Down, km.Nav.Up, km.Raw.PageDown, km.Nav.PageUp, km.Nav.Top, km.Nav.Bottom,

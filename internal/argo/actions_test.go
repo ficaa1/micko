@@ -38,9 +38,9 @@ func TestActionRequests(t *testing.T) {
 		{core.ActionResubmit, confirmed, answer("wf-abc", "new"), http.MethodPut, "/api/v1/workflows/ns/wf/resubmit", named,
 			&core.Ref{Namespace: "ns", Name: "wf-abc", UID: "new"}},
 		{core.ActionStop, confirmed, answer("wf", "uid-1"), http.MethodPut, "/api/v1/workflows/ns/wf/stop", named, same},
-		{core.ActionTerminate, core.Confirmation{Confirmed: true, BulkSize: 2, TypedCount: "2"}, answer("wf", "uid-1"),
+		{core.ActionTerminate, confirmed, answer("wf", "uid-1"),
 			http.MethodPut, "/api/v1/workflows/ns/wf/terminate", named, same},
-		{core.ActionDelete, core.Confirmation{Confirmed: true, Final: true}, `{}`, http.MethodDelete, "/api/v1/workflows/ns/wf", "", nil},
+		{core.ActionDelete, confirmed, `{}`, http.MethodDelete, "/api/v1/workflows/ns/wf", "", nil},
 	}
 	for _, c := range cases {
 		t.Run(string(c.action), func(t *testing.T) {
@@ -91,7 +91,7 @@ func TestActionFailures(t *testing.T) {
 			_, _ = io.WriteString(w, body)
 		}
 	}
-	confirmed := core.Confirmation{Confirmed: true, Final: true}
+	confirmed := core.Confirmation{Confirmed: true}
 	cases := []struct {
 		name     string
 		action   core.Action
@@ -106,11 +106,11 @@ func TestActionFailures(t *testing.T) {
 		{"no permission", core.ActionSuspend, confirmed, status(403, `{"code":7,"message":"permission denied"}`), 1, core.ErrForbidden, "permission denied", ""},
 		{"finished workflow", core.ActionSuspend, confirmed, status(500, `{"code":13,"message":"cannot suspend completed workflows"}`), 1,
 			core.ErrUnavailable, "cannot suspend", ""},
-		{"connection dropped", core.ActionTerminate, core.Confirmation{Confirmed: true, TypedName: "wf"},
+		{"connection dropped", core.ActionTerminate, confirmed,
 			func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, 1, core.ErrUnavailable, "connection failed", core.ActionUnknown},
 		{"empty answer", core.ActionStop, confirmed, status(200, ``), 1, core.ErrProtocol, "empty response", core.ActionUnknown},
 		{"invalid answer", core.ActionStop, confirmed, status(200, `not a workflow`), 1, core.ErrProtocol, "invalid workflow response", core.ActionUnknown},
-		{"delete not final", core.ActionDelete, core.Confirmation{Confirmed: true}, status(200, `{}`), 0, "", "", core.ActionUnknown},
+		{"unconfirmed delete", core.ActionDelete, core.Confirmation{}, status(200, `{}`), 0, "", "", core.ActionUnknown},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -127,7 +127,7 @@ func TestActionFailures(t *testing.T) {
 				t.Errorf("outcome = %q, want %q", result.Outcome, c.outcome)
 			}
 			if c.kind == "" {
-				if !errors.Is(err, core.ErrDeleteNotFinal) {
+				if !errors.Is(err, core.ErrActionNotConfirmed) {
 					t.Errorf("err = %v, want the confirmation refused", err)
 				}
 				return

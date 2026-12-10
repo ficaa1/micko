@@ -52,10 +52,8 @@ func (m *Root) openResourceActions() tea.Cmd {
 	_, canRead := m.deps.reader.(core.ResourceReader)
 	_, canWrite := m.deps.reader.(core.ResourceActioner)
 	switch {
-	case !m.connectionReady || !m.connectionFresh:
-		m.actionView.OpenUnavailable(staleActionReason(m.connectionReady))
-	case m.kindStates[m.route].lastErr != nil:
-		m.actionView.OpenUnavailable("resource list is stale; refresh before acting")
+	case !m.connectionReady:
+		m.actionView.OpenUnavailable(connectionLostReason)
 	case !canRead || !canWrite:
 		m.actionView.OpenUnavailable("this connection does not support resource actions")
 	case ns == "":
@@ -76,8 +74,8 @@ func (m *Root) startResourceAction(req core.ResourceActionRequest) tea.Cmd {
 	switch {
 	case !m.actionsEnabled():
 		refusal = "actions are disabled; nothing sent"
-	case !m.connectionReady || !m.connectionFresh:
-		refusal = "connection or snapshot is stale; nothing sent"
+	case !m.connectionReady:
+		refusal = "connection is lost; nothing sent"
 	case !canRead || !canWrite:
 		refusal = "resource actions are unavailable; nothing sent"
 	}

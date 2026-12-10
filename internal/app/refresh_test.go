@@ -98,7 +98,7 @@ func TestRRefreshesTheOpenWorkflow(t *testing.T) {
 	}
 }
 
-// Off the list, a tick recollects the snapshot only while it is stale.
+// Off the list, a tick recollects the snapshot only while the last list failed.
 func TestATickRecollectsOnlyAStaleSnapshotOffTheList(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
 		wf := workflowFixture("wf-1")
@@ -106,7 +106,9 @@ func TestATickRecollectsOnlyAStaleSnapshotOffTheList(t *testing.T) {
 		m.listState.items = []core.Summary{wf.Summary}
 		m.Update(OpenWorkflowMsg{Ref: wf.Summary.Ref})
 		m.detailState.loading = false
-		m.connectionFresh = fresh
+		if !fresh {
+			m.listState.lastErr = &core.APIError{Kind: core.ErrUnavailable, Message: "stale"}
+		}
 
 		m.Update(tickMsg{})
 		if m.listState.loading == fresh {

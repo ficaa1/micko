@@ -66,11 +66,9 @@ no interactive SSO login. `--auth-mode` overrides the profile's mode, but
 server mode still rejects any configured token source.
 
 HTTPS verifies certificates; `caFile` or `--ca-file` selects a PEM CA bundle, and
-`--insecure-skip-tls-verify` turns verification off for one run with a
-warning. A forwarded profile may set `insecureSkipTLSVerify: true` to accept
-the Argo Server's self-signed certificate; the traffic runs through the
-Kubernetes API tunnel to loopback, and a profile without a forward is refused. Plain HTTP is allowed only to loopback addresses, and redirects are
-rejected. Never put a literal token in a command line or a committed config.
+`insecureSkipTLSVerify: true` (or `--insecure-skip-tls-verify`) turns verification
+off with a warning. Redirects are rejected. Never put a literal token in a
+command line or a committed config.
 
 ## Features
 
@@ -256,8 +254,8 @@ session and the header says `READ ONLY`. Press `a` on the list or in a run:
 | `t` | terminate | a running workflow; no exit handlers |
 | `d` | delete | any workflow |
 
-Only `y` confirms; `enter` and `esc` cancel. Terminate asks you to type the
-workflow's name. Delete asks twice: after `y`, only `D` (shift+d) deletes.
+`enter` (or `y`) confirms; `esc` or `c` cancels. Terminate and delete use the
+same single confirmation with a warning.
 
 Resubmit opened on a loaded workflow lists its parameters. `↑`/`↓` choose
 one, `e` edits its value (`enter` keeps the edit, `esc` drops it) and `m`
@@ -294,8 +292,9 @@ blocks an action.
 `n` opens the namespace picker: configured `namespaces`, the ones micko
 discovers, or a name you type. `0` or `:all` lists every namespace the token
 may read, with a NAMESPACE column, and `/` then matches `namespace/name`.
-`P` opens the profile picker, which is also the start screen without
-`--profile`. Its last row, `+ new profile`, opens setup.
+`P` opens the profile picker. On startup without `--profile`, micko connects
+to `currentProfile` or the sole configured profile automatically, and opens the
+picker when multiple profiles have no `currentProfile`. Its last row, `+ new profile`, opens setup.
 
 `o` opens the workflow in the Argo UI when the profile sets `webURL`. `y`
 copies through OSC52, so it depends on your terminal. `F` (or `ctrl+f`) shows
