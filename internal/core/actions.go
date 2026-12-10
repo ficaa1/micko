@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 )
 
 // Action is one whole-workflow mutation of exactly one workflow; a bulk
@@ -86,22 +85,11 @@ func FinishedPhase(phase string) bool {
 // A zero value is Cancel, so callers must opt in explicitly.
 type Confirmation struct {
 	Confirmed bool
-	// TypedName is the workflow name the operator typed for a single
-	// terminate.
-	TypedName string
-	// BulkSize and TypedCount replace TypedName for a bulk terminate: the
-	// operator types the target count shown as BulkSize.
-	BulkSize   int
-	TypedCount string
-	// Final is the delete's second confirmation, set only by its final screen.
-	Final bool
 }
 
 var (
-	ErrActionNotConfirmed       = errors.New("action not confirmed")
-	ErrConfirmationNameMismatch = errors.New("confirmation name does not match workflow name")
-	ErrDeleteNotFinal           = errors.New("delete needs its final confirmation")
-	ErrActionDisabled           = errors.New("actions are disabled")
+	ErrActionNotConfirmed = errors.New("action not confirmed")
+	ErrActionDisabled     = errors.New("actions are disabled")
 )
 
 // NotApplicableError is returned by the preflight when a fresh read shows a
@@ -159,16 +147,8 @@ func (r ActionRequest) CheckConfirmation() error {
 	if !r.Action.Supported() {
 		return fmt.Errorf("unsupported action %q", r.Action)
 	}
-	c := r.Confirmation
-	if !c.Confirmed {
+	if !r.Confirmation.Confirmed {
 		return ErrActionNotConfirmed
-	}
-	if r.Action == ActionTerminate && c.TypedName != r.Ref.Name &&
-		(c.BulkSize < 2 || c.TypedCount != strconv.Itoa(c.BulkSize)) {
-		return ErrConfirmationNameMismatch
-	}
-	if r.Action == ActionDelete && !c.Final {
-		return ErrDeleteNotFinal
 	}
 	return nil
 }

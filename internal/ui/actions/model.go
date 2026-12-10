@@ -2,17 +2,13 @@ package actions
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
-
-const maxTypedNameLength = 256
 
 // State is the explicit UI lifecycle for a guarded action.
 type State uint8
@@ -22,13 +18,8 @@ const (
 	StateUnavailable
 	StateMenu
 	StateConfirm
-	StateTypedName
 	StateSubmitting
 	StateOutcome
-	// StateFinal is delete's second confirmation. It follows StateConfirm
-	// and only a capital D leaves it towards a request; every other key
-	// cancels.
-	StateFinal
 	// StateEditParam edits one parameter of a resubmit. It returns to
 	// StateConfirm and never sends anything itself.
 	StateEditParam
@@ -69,7 +60,6 @@ type Model struct {
 	allowActions, readOnly, demo bool
 	state                        State
 	action                       core.Action
-	typedName                    string
 	intent                       *core.ActionRequest
 	outcome                      *core.ActionResult
 	reason                       string
@@ -234,14 +224,10 @@ func (m *Model) applicable(action core.Action) []core.Summary {
 	return out
 }
 
-// Open begins the consequence-aware confirmation flow. A single terminate
-// requires the typed-name gate and a bulk terminate the typed-count gate;
-// delete requires an explicit yes and then its final screen; every other
-// action requires an explicit yes.
+// Open begins the confirmation flow for action.
 func (m *Model) Open(action core.Action) {
 	m.action = action
 	m.outcome = nil
-	m.typedName = ""
 	m.edits, m.cursor, m.editBuf, m.memoized = nil, 0, "", false
 	if !m.allowActions || m.readOnly || m.demo {
 		m.state = StateUnavailable
@@ -261,20 +247,15 @@ func (m *Model) Open(action core.Action) {
 	} else {
 		m.applies = nil
 	}
-	if action == core.ActionTerminate {
-		m.state = StateTypedName
-	} else {
-		m.state = StateConfirm
-	}
+	m.state = StateConfirm
 }
 
 // OpenUnavailable shows the action pane in its blocked state with an explicit
 // reason. A key that silently does nothing reads as a broken key, and the
-// operator needs to know the data is stale rather than the action unsupported.
+// operator needs to know why the action cannot run.
 func (m *Model) OpenUnavailable(reason string) {
 	m.action = ""
 	m.outcome = nil
-	m.typedName = ""
 	m.state = StateUnavailable
 	m.reason = reason
 }
@@ -284,7 +265,6 @@ func (m *Model) OpenUnavailable(reason string) {
 // leaves the reader one press away from the workflow they just changed.
 func (m *Model) Close() {
 	m.state = StateIdle
-	m.typedName = ""
 }
 
 // OutcomeLine is the one-line report of the finished action, for the footer
@@ -321,9 +301,8 @@ func (m *Model) OutcomeLine() string {
 }
 
 func (m *Model) Cancel() {
-	if m.state == StateMenu || m.state == StateConfirm || m.state == StateTypedName || m.state == StateFinal || m.state == StateEditParam {
+	if m.state == StateMenu || m.state == StateConfirm || m.state == StateEditParam {
 		m.state = StateIdle
-		m.typedName = ""
 	}
 }
 
@@ -338,52 +317,19 @@ func (m *Model) OpenMenu() {
 	m.reason = ""
 }
 
-// Confirm passes the yes step. For delete it leads to the final screen
-// instead of sending anything.
+// Confirm submits the action from its confirmation screen.
 func (m *Model) Confirm() bool {
 	if m.state != StateConfirm {
 		return false
 	}
-	if m.action == core.ActionDelete {
-		m.state = StateFinal
-		return false
-	}
-	return m.submitConfirmed("")
-}
-
-// ConfirmFinal passes delete's final screen. It is the only way a delete
-// request is ever built.
-func (m *Model) ConfirmFinal() bool {
-	if m.state != StateFinal || m.action != core.ActionDelete {
-		return false
-	}
-	return m.submitConfirmed("")
+	return m.submitConfirmed()
 }
 
 func (m *Model) SetContext(server, profile, phase string) {
 	m.server, m.profile, m.phase = server, profile, phase
 }
 
-// typedGate is what the terminate gate expects to be typed: the workflow's
-// name when it reaches one workflow, the number of workflows otherwise.
-func (m *Model) typedGate() string {
-	if m.bulk {
-		if len(m.applies) == 1 {
-			return m.applies[0].Ref.Name
-		}
-		return strconv.Itoa(len(m.applies))
-	}
-	return m.ref.Name
-}
-
-func (m *Model) Submit() bool {
-	if m.state != StateTypedName || m.typedName != m.typedGate() {
-		return false
-	}
-	return m.submitConfirmed(m.typedName)
-}
-
-func (m *Model) submitConfirmed(typed string) bool {
+func (m *Model) submitConfirmed() bool {
 	if m.state == StateSubmitting || m.intent != nil || m.bulkIntent != nil {
 		return false
 	}
@@ -397,22 +343,13 @@ func (m *Model) submitConfirmed(typed string) bool {
 		m.state = StateSubmitting
 		return true
 	}
-	final := m.action == core.ActionDelete
 	if m.bulk {
 		if len(m.applies) == 0 {
 			return false
 		}
 		reqs := make([]core.ActionRequest, 0, len(m.applies))
 		for _, t := range m.applies {
-			c := core.Confirmation{Confirmed: true, Final: final}
-			if m.action == core.ActionTerminate {
-				if len(m.applies) == 1 {
-					c.TypedName = typed
-				} else {
-					c.BulkSize, c.TypedCount = len(m.applies), typed
-				}
-			}
-			reqs = append(reqs, core.ActionRequest{Ref: t.Ref, Action: m.action, Confirmation: c})
+			reqs = append(reqs, core.ActionRequest{Ref: t.Ref, Action: m.action, Confirmation: core.Confirmation{Confirmed: true}})
 		}
 		m.bulkIntent = reqs
 		m.sent = 0
@@ -421,7 +358,7 @@ func (m *Model) submitConfirmed(typed string) bool {
 		m.state = StateSubmitting
 		return true
 	}
-	req := core.ActionRequest{Ref: m.ref, Action: m.action, Confirmation: core.Confirmation{Confirmed: true, TypedName: typed, Final: final}}
+	req := core.ActionRequest{Ref: m.ref, Action: m.action, Confirmation: core.Confirmation{Confirmed: true}}
 	if m.editsParams() {
 		req.Parameters, req.Memoized = m.overrides(), m.memoized
 	}
@@ -464,9 +401,6 @@ func (m *Model) Hints() string {
 	ak := shared.Keys.Actions
 	gk := shared.Keys.Global
 	nk := shared.Keys.Nav
-	if !m.fits() {
-		return "terminal too small  esc cancel"
-	}
 	switch m.state {
 	case StateMenu:
 		return shared.FooterHints(
@@ -492,10 +426,6 @@ func (m *Model) Hints() string {
 		)
 	case StateEditParam:
 		return "type the value  enter keep  esc discard"
-	case StateTypedName:
-		return "type to confirm  enter submit  esc cancel"
-	case StateFinal:
-		return shared.FooterHints(ak.DeleteFinal) + "  any other key cancels"
 	case StateSubmitting:
 		if m.bulk {
 			return "esc stop after the request in flight"
@@ -507,14 +437,10 @@ func (m *Model) Hints() string {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok && (m.fits() || shared.Keys.Global.Back.Matches(key.String()) || shared.Keys.Actions.Cancel.Matches(key.String())) {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch m.state {
 		case StateMenu:
 			m.updateMenu(key)
-		case StateTypedName:
-			m.updateTypedName(key)
-		case StateFinal:
-			m.updateFinal(key)
 		case StateEditParam:
 			m.updateEditParam(key)
 		default:
@@ -551,7 +477,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // Keys are compared case-sensitively so r (resume) and R (retry) stay distinct.
 func (m *Model) updateMenu(key tea.KeyPressMsg) {
 	k := key.String()
-	if shared.Keys.Global.Back.Matches(k) {
+	if shared.Keys.Global.Back.Matches(k) || shared.Keys.Actions.Cancel.Matches(strings.ToLower(k)) {
 		m.Cancel()
 		return
 	}
@@ -588,34 +514,6 @@ func (m *Model) clampedMenuCursor(n int) int {
 		return n - 1
 	}
 	return m.menuCursor
-}
-
-// updateFinal handles delete's final screen: capital D confirms and every
-// other key cancels. The key is compared as reported, never lowercased,
-// because lowercasing it is exactly what would let the d that opened the
-// delete finish it.
-func (m *Model) updateFinal(key tea.KeyPressMsg) {
-	if shared.Keys.Actions.DeleteFinal.Matches(key.String()) {
-		m.ConfirmFinal()
-		return
-	}
-	m.Cancel()
-}
-
-func (m *Model) updateTypedName(key tea.KeyPressMsg) {
-	switch key.Code {
-	case tea.KeyEscape:
-		m.Cancel()
-	case tea.KeyBackspace:
-		if m.typedName != "" {
-			r := []rune(m.typedName)
-			m.typedName = string(r[:len(r)-1])
-		}
-	case tea.KeyEnter:
-		m.Submit()
-	default:
-		m.typedName = appendInput(m.typedName, key.Text)
-	}
 }
 
 // updateEditParam handles the value input. Enter keeps the value; the
@@ -724,10 +622,6 @@ func (m *Model) updateNonInput(key tea.KeyPressMsg) {
 		default:
 			m.Cancel()
 		}
-	case shared.Keys.Actions.Select.Matches(k):
-		if m.state == StateOutcome || m.state == StateUnavailable || m.state == StateConfirm {
-			m.state = StateIdle
-		}
 	case shared.Keys.Actions.Cancel.Matches(k):
 		if m.state == StateConfirm {
 			m.Cancel()
@@ -735,6 +629,10 @@ func (m *Model) updateNonInput(key tea.KeyPressMsg) {
 	case shared.Keys.Actions.Confirm.Matches(k):
 		if m.state == StateConfirm {
 			m.Confirm()
+			return
+		}
+		if (m.state == StateOutcome || m.state == StateUnavailable) && shared.Keys.Actions.Select.Matches(k) {
+			m.state = StateIdle
 		}
 	}
 }
@@ -772,10 +670,6 @@ func menuKey(action core.Action) string {
 	return "?"
 }
 
-func appendInput(current, input string) string {
-	return appendLimited(current, input, maxTypedNameLength)
-}
-
 // appendLimited appends input's printable runes to current, up to limit runes.
 func appendLimited(current, input string, limit int) string {
 	runes := []rune(current)
@@ -800,66 +694,6 @@ func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 
 // SetRows sets the pane's body height, which bounds the menu and confirmations.
 func (m *Model) SetRows(n int) { m.rows = n }
-
-// fits reports whether the pane shows what a key would act on, unclipped:
-// a menu its selected row, a confirmation the target's name and the line
-// naming the action. When it does not, only the cancel keys are taken.
-// Outcomes and refusals act on nothing, so they always fit.
-func (m *Model) fits() bool {
-	switch m.state {
-	case StateMenu, StateConfirm, StateEditParam, StateTypedName, StateFinal:
-	default:
-		return true
-	}
-	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-	for _, n := range m.namingLines(lines) {
-		if n.index < 0 || (m.rows > 0 && n.index >= m.rows) {
-			return false
-		}
-		// The border and its padding take four columns.
-		if m.width > 0 && n.width > m.width-4 {
-			return false
-		}
-	}
-	return true
-}
-
-// namingLine is a pane line that must be seen, by index (-1 when missing),
-// and the columns of it that must be seen.
-type namingLine struct{ index, width int }
-
-// namingLines are the pane lines that say what a key would act on.
-func (m *Model) namingLines(lines []string) []namingLine {
-	whole := func(p string) namingLine {
-		for i, l := range lines {
-			if strings.HasPrefix(l, p) {
-				return namingLine{i, ansi.StringWidth(l)}
-			}
-		}
-		return namingLine{-1, 0}
-	}
-	// A target line ends in its UID; the namespace and name are what must show.
-	name := func() namingLine {
-		n := whole("target:")
-		n.width = min(n.width, ansi.StringWidth("target: "+shared.Sanitize(m.ref.Namespace)+"/"+shared.Sanitize(m.ref.Name)))
-		return n
-	}
-	switch {
-	case m.state == StateMenu:
-		return []namingLine{whole("> [")}
-	case m.resource != nil:
-		// Kind, target, server and profile, then the line saying what happens.
-		n := namingLine{-1, 0}
-		if len(lines) > 4 {
-			n = namingLine{4, ansi.StringWidth(lines[4])}
-		}
-		return []namingLine{name(), n}
-	case m.bulk:
-		return []namingLine{whole("targets:"), whole("action:")}
-	default:
-		return []namingLine{name(), whole("action:")}
-	}
-}
 
 func actionLabel(a core.Action) string { return strings.ToUpper(string(a)) }
 func target(ref core.Ref) string {

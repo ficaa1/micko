@@ -183,20 +183,19 @@ type LogsKeys struct {
 
 // ActionsKeys are the action modal's quick-keys and confirmation controls.
 type ActionsKeys struct {
-	Resume      Binding
-	Suspend     Binding
-	Retry       Binding
-	Resubmit    Binding
-	Stop        Binding
-	Terminate   Binding
-	Delete      Binding
-	Submit      Binding
-	DeleteFinal Binding
-	Select      Binding
-	Confirm     Binding
-	Cancel      Binding
-	EditParam   Binding
-	Memoized    Binding
+	Resume    Binding
+	Suspend   Binding
+	Retry     Binding
+	Resubmit  Binding
+	Stop      Binding
+	Terminate Binding
+	Delete    Binding
+	Submit    Binding
+	Select    Binding
+	Confirm   Binding
+	Cancel    Binding
+	EditParam Binding
+	Memoized  Binding
 }
 
 // RawKeys are the borderless full-screen view bindings.
@@ -292,20 +291,19 @@ func DefaultKeys() KeyMap {
 			Pipe:       Binding{Keys: []string{"|"}, Desc: "pipe"},
 		},
 		Actions: ActionsKeys{
-			Resume:      Binding{Keys: []string{"r"}, Desc: "resume"},
-			Suspend:     Binding{Keys: []string{"z"}, Desc: "suspend"},
-			Retry:       Binding{Keys: []string{"R"}, Desc: "retry"},
-			Resubmit:    Binding{Keys: []string{"b"}, Desc: "resubmit"},
-			Stop:        Binding{Keys: []string{"s"}, Desc: "stop"},
-			Terminate:   Binding{Keys: []string{"t"}, Desc: "terminate"},
-			Delete:      Binding{Keys: []string{"d"}, Desc: "delete"},
-			Submit:      Binding{Keys: []string{"s"}, Desc: "submit"},
-			DeleteFinal: Binding{Keys: []string{"D"}, Desc: "delete", Footer: true},
-			Select:      Binding{Keys: []string{"enter"}, Desc: "select", Footer: true},
-			Confirm:     Binding{Keys: []string{"y"}, Desc: "confirm", Footer: true},
-			Cancel:      Binding{Keys: []string{"n"}, HelpKey: "n/enter/esc", Desc: "cancel", Footer: true},
-			EditParam:   Binding{Keys: []string{"e"}, Desc: "edit", Footer: true},
-			Memoized:    Binding{Keys: []string{"m"}, Desc: "memoized", Footer: true},
+			Resume:    Binding{Keys: []string{"r"}, Desc: "resume"},
+			Suspend:   Binding{Keys: []string{"z"}, Desc: "suspend"},
+			Retry:     Binding{Keys: []string{"R"}, Desc: "retry"},
+			Resubmit:  Binding{Keys: []string{"b"}, Desc: "resubmit"},
+			Stop:      Binding{Keys: []string{"s"}, Desc: "stop"},
+			Terminate: Binding{Keys: []string{"t"}, Desc: "terminate"},
+			Delete:    Binding{Keys: []string{"d"}, Desc: "delete"},
+			Submit:    Binding{Keys: []string{"s"}, Desc: "submit"},
+			Select:    Binding{Keys: []string{"enter"}, Desc: "select", Footer: true},
+			Confirm:   Binding{Keys: []string{"enter", "y"}, HelpKey: "enter", Desc: "confirm", Footer: true},
+			Cancel:    Binding{Keys: []string{"c"}, HelpKey: "esc/c", Desc: "cancel", Footer: true},
+			EditParam: Binding{Keys: []string{"e"}, Desc: "edit", Footer: true},
+			Memoized:  Binding{Keys: []string{"m"}, Desc: "memoized", Footer: true},
 		},
 		Raw: RawKeys{
 			Leave:    Binding{Keys: []string{"F", "ctrl+f", "esc"}, HelpKey: "F or esc", Desc: "leaves"},

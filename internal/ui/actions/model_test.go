@@ -49,13 +49,21 @@ func TestSafetyModesBlockActions(t *testing.T) {
 	}
 }
 
-// Unconfirmed keys cancel without sending the named workflow's action.
-func TestConfirmationCancelsByDefault(t *testing.T) {
-	for _, key := range []string{"n", "enter", "esc"} {
-		t.Run(key, func(t *testing.T) {
+// Cancel keys dismiss confirmation without sending; enter and y confirm once,
+// including for terminate, delete, and long workflow names in narrow panes.
+func TestConfirmationKeys(t *testing.T) {
+	for _, key := range []string{"c", "esc"} {
+		t.Run("cancel menu "+key, func(t *testing.T) {
+			m := NewWithOptions(core.Ref{Namespace: "workflows", Name: "train", UID: "uid-1"}, Options{AllowActions: true})
+			m.OpenMenu()
+			if cmd := press(m, key); cmd != nil || m.State() != StateIdle {
+				t.Fatalf("menu state=%v command=%v, want idle and no command", m.State(), cmd != nil)
+			}
+		})
+		t.Run("cancel "+key, func(t *testing.T) {
 			m := NewWithOptions(core.Ref{Namespace: "workflows", Name: "train", UID: "uid-1"}, Options{AllowActions: true})
 			m.Open(core.ActionStop)
-			for _, want := range []string{"workflows/train (UID: uid-1)", "Cancel is the default"} {
+			for _, want := range []string{"workflows/train (UID: uid-1)", "[enter] Confirm", "[esc/c] Cancel"} {
 				if !strings.Contains(m.View().Content, want) {
 					t.Fatalf("confirmation lacks %q: %s", want, m.View().Content)
 				}
@@ -65,90 +73,41 @@ func TestConfirmationCancelsByDefault(t *testing.T) {
 			}
 		})
 	}
-}
-
-// An explicit yes emits the selected request once and leaves the pane waiting.
-func TestSingleIntentOnce(t *testing.T) {
-	m := NewWithOptions(core.Ref{Namespace: "ns", Name: "wf", UID: "uid"}, Options{AllowActions: true})
-	m.Open(core.ActionRetry)
-	cmd := press(m, "y")
-	if cmd == nil || m.State() != StateSubmitting {
-		t.Fatalf("state=%v command=%v, want submitting and a command", m.State(), cmd != nil)
-	}
-	msg, ok := cmd().(ActionIntentMsg)
-	want := core.ActionRequest{Ref: core.Ref{Namespace: "ns", Name: "wf", UID: "uid"}, Action: core.ActionRetry, Confirmation: core.Confirmation{Confirmed: true}}
-	if !ok || msg.Request.Ref != want.Ref || msg.Request.Action != want.Action || msg.Request.Confirmation != want.Confirmation {
-		t.Fatalf("intent = %+v, want %+v", msg.Request, want)
-	}
-	for _, key := range []string{"y", "enter", "esc"} {
-		if cmd := press(m, key); cmd != nil || m.State() != StateSubmitting {
-			t.Fatalf("%s: state=%v command=%v, want submitting and no command", key, m.State(), cmd != nil)
-		}
-	}
-}
-
-// Terminate requires the exact workflow name, entered as literal text.
-func TestTerminateGate(t *testing.T) {
-	m := NewWithOptions(core.Ref{Namespace: "ns", Name: "Wf-01", UID: "uid"}, Options{AllowActions: true})
-	m.Open(core.ActionStop)
-	if strings.Contains(strings.ToLower(m.View().Content), "irreversible") {
-		t.Fatalf("stop confirmation calls itself irreversible:\n%s", m.View().Content)
-	}
-	m.Open(core.ActionTerminate)
-	if m.State() != StateTypedName || !strings.Contains(m.View().Content, "Type Wf-01") {
-		t.Fatalf("state=%v, want the name prompt for Wf-01:\n%s", m.State(), m.View().Content)
-	}
-	press(m, "wf-01")
-	if cmd := press(m, "enter"); cmd != nil || m.State() != StateTypedName {
-		t.Fatal("wrong case passed name gate")
-	}
-	for range 5 {
-		m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	}
-	press(m, "Wf-01")
-	cmd := press(m, "enter")
-	if cmd == nil || m.State() != StateSubmitting {
-		t.Fatalf("state=%v command=%v, want submitting and a command", m.State(), cmd != nil)
-	}
-	req := cmd().(ActionIntentMsg).Request
-	if req.Ref != m.Ref() || req.Action != core.ActionTerminate || req.Confirmation != (core.Confirmation{Confirmed: true, TypedName: "Wf-01"}) {
-		t.Fatalf("request = %+v, want terminate of %v typed Wf-01", req, m.Ref())
-	}
-	if press(m, "enter") != nil {
-		t.Fatal("second enter emitted a request")
-	}
-}
-
-// Name entry preserves shortcut letters and rune editing while dropping controls and bounding paste.
-func TestTerminateInput(t *testing.T) {
 	for _, c := range []struct {
-		name, input     string
-		backspace, keys bool
-		want            string
+		name   string
+		action core.Action
+		key    string
+		width  int
+		wfName string
 	}{
-		{"literal shortcuts", "qnNyrWf", true, true, "qnNyrW"},
-		{"unicode", "é猫", true, false, "é"},
-		{"controls", "a\x00\x1bb\n", false, false, "ab"},
-		{"paste", strings.Repeat("猫", 257), false, false, strings.Repeat("猫", 256)},
+		{"retry with enter", core.ActionRetry, "enter", 100, "wf"},
+		{"retry with y", core.ActionRetry, "y", 100, "wf"},
+		{"terminate with enter", core.ActionTerminate, "enter", 100, "Wf-01"},
+		{"delete with enter", core.ActionDelete, "enter", 100, "Wf-01"},
+		{"long name in narrow pane", core.ActionDelete, "enter", 60, strings.Repeat("long-workflow-", 6)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := NewWithOptions(core.Ref{Name: "wf"}, Options{AllowActions: true})
-			m.Open(core.ActionTerminate)
-			if c.keys {
-				for _, r := range c.input {
-					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			ref := core.Ref{Namespace: "ns", Name: c.wfName, UID: "uid"}
+			m := NewWithOptions(ref, Options{AllowActions: true})
+			m.Update(tea.WindowSizeMsg{Width: c.width, Height: 12})
+			m.SetRows(8)
+			m.Open(c.action)
+			if m.State() != StateConfirm {
+				t.Fatalf("state=%v, want confirm", m.State())
+			}
+			cmd := press(m, c.key)
+			if cmd == nil || m.State() != StateSubmitting {
+				t.Fatalf("state=%v command=%v, want submitting and a command", m.State(), cmd != nil)
+			}
+			msg, ok := cmd().(ActionIntentMsg)
+			want := core.ActionRequest{Ref: ref, Action: c.action, Confirmation: core.Confirmation{Confirmed: true}}
+			if !ok || msg.Request.Ref != want.Ref || msg.Request.Action != want.Action || msg.Request.Confirmation != want.Confirmation {
+				t.Fatalf("intent = %+v, want %+v", msg.Request, want)
+			}
+			for _, key := range []string{"y", "enter", "c", "esc"} {
+				if cmd := press(m, key); cmd != nil || m.State() != StateSubmitting {
+					t.Fatalf("%s: state=%v command=%v, want submitting and no command", key, m.State(), cmd != nil)
 				}
-			} else {
-				m.Update(tea.KeyPressMsg{Text: c.input})
-			}
-			if c.backspace {
-				m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
-			}
-			if m.state != StateTypedName || m.typedName != c.want {
-				t.Fatalf("state=%v text=%q want=%q", m.state, m.typedName, c.want)
-			}
-			if cmd := press(m, "esc"); cmd != nil || m.State() != StateIdle || m.typedName != "" {
-				t.Fatalf("after esc: state=%v text=%q, want idle and empty", m.state, m.typedName)
 			}
 		})
 	}
@@ -200,6 +159,7 @@ func TestRenderedActionTextSanitizesTargetAndStatesConsequences(t *testing.T) {
 		{core.ActionResubmit, "create a new workflow"},
 		{core.ActionStop, "allowing exit handlers"},
 		{core.ActionTerminate, "irreversible"},
+		{core.ActionDelete, "permanently delete"},
 	} {
 		t.Run(string(c.action), func(t *testing.T) {
 			m := NewWithOptions(core.Ref{Namespace: "ns\x1b[31m", Name: "wf\x1b]8;;evil", UID: "uid"}, Options{AllowActions: true, Server: "https://argo.test", Profile: "dev", Phase: "Running"})
@@ -274,7 +234,7 @@ func TestResubmitParameterOverrides(t *testing.T) {
 			if c.hidden && strings.Contains(m.View().Content, "427c333") {
 				t.Fatalf("hidden value shown:\n%s", m.View().Content)
 			}
-			cmd := press(m, "y")
+			cmd := press(m, "enter")
 			if cmd == nil {
 				t.Fatalf("state=%v, want a request:\n%s", m.State(), m.View().Content)
 			}

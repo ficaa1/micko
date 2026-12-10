@@ -98,20 +98,38 @@ func TestRRefreshesTheOpenWorkflow(t *testing.T) {
 	}
 }
 
-// Off the list, a tick recollects the snapshot only while it is stale.
+// Off the list, a tick recollects the snapshot only after a list failure or reconnect.
 func TestATickRecollectsOnlyAStaleSnapshotOffTheList(t *testing.T) {
-	for _, fresh := range []bool{false, true} {
-		wf := workflowFixture("wf-1")
-		m := testRoot(t, fixtureReader(wf))
-		m.listState.items = []core.Summary{wf.Summary}
-		m.Update(OpenWorkflowMsg{Ref: wf.Summary.Ref})
-		m.detailState.loading = false
-		m.connectionFresh = fresh
+	for _, c := range []struct {
+		name  string
+		setup func(m *Root)
+		want  bool
+	}{
+		{"fresh", func(*Root) {}, false},
+		{"list failed", func(m *Root) {
+			m.handleListLoaded(listLoadedMsg{
+				genStamp: genStamp{Conn: m.connGen, Sel: m.selGen},
+				Err:      &core.APIError{Kind: core.ErrUnavailable, Message: "stale"},
+			})
+		}, true},
+		{"reconnected", func(m *Root) {
+			m.SetConnectionState(false, "")
+			m.SetConnectionState(true, "")
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			wf := workflowFixture("wf-1")
+			m := testRoot(t, fixtureReader(wf))
+			m.listState.items = []core.Summary{wf.Summary}
+			m.Update(OpenWorkflowMsg{Ref: wf.Summary.Ref})
+			m.detailState.loading = false
+			c.setup(m)
 
-		m.Update(tickMsg{})
-		if m.listState.loading == fresh {
-			t.Fatalf("fresh %v: recollected %v", fresh, m.listState.loading)
-		}
+			m.Update(tickMsg{})
+			if m.listState.loading != c.want {
+				t.Fatalf("recollected %v, want %v", m.listState.loading, c.want)
+			}
+		})
 	}
 }
 

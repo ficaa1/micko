@@ -68,7 +68,11 @@ func render(m *Model) string {
 	case StateMenu:
 		renderMenu(&b, m)
 	case StateConfirm, StateEditParam:
-		line("action", actionLabel(m.action), t.Accent)
+		actionStyle := t.Accent
+		if m.action == core.ActionTerminate || m.action == core.ActionDelete {
+			actionStyle = t.ErrorText
+		}
+		line("action", actionLabel(m.action), actionStyle)
 		if m.bulk {
 			line("consequence", consequence(m.action)+", on each of "+plural(len(m.applies), "workflow")+":", plain)
 			renderTargetList(&b, m.applies, confirmListMax)
@@ -91,36 +95,13 @@ func render(m *Model) string {
 			}
 			b.WriteString(keys(t, row) + "\n")
 		}
+		if m.action == core.ActionTerminate {
+			b.WriteString(t.ErrorText.Render("WARNING: terminate is irreversible and permanently stops the workflow.") + "\n")
+		}
 		if m.action == core.ActionDelete {
-			b.WriteString(t.Warning.Render("Delete has a second, final confirmation after this one.") + "\n")
+			b.WriteString(t.ErrorText.Render("WARNING: delete cannot be undone.") + "\n")
 		}
-		b.WriteString("Confirm? " + keys(t, "[y] Yes  [n/esc/enter] Cancel (Cancel is the default)") + "\n")
-	case StateTypedName:
-		if m.bulk {
-			line("action", "TERMINATE on "+plural(len(m.applies), "workflow"), t.ErrorText)
-			b.WriteString(t.ErrorText.Render("WARNING: terminate is irreversible and permanently stops these workflows.") + "\n")
-			renderTargetList(&b, m.applies, confirmListMax)
-			renderLeftAlone(&b, m)
-			if len(m.applies) == 1 {
-				b.WriteString(fmt.Sprintf("Type %s to confirm: %s\n", shared.Sanitize(m.typedGate()), shared.Sanitize(m.typedName)))
-			} else {
-				b.WriteString(fmt.Sprintf("Type %s (the number of workflows) to confirm: %s\n", m.typedGate(), shared.Sanitize(m.typedName)))
-			}
-		} else {
-			line("action", "TERMINATE", t.ErrorText)
-			b.WriteString(t.ErrorText.Render("WARNING: terminate is irreversible and permanently stops this workflow.") + "\n")
-			b.WriteString(fmt.Sprintf("Type %s to confirm: %s\n", shared.Sanitize(m.ref.Name), shared.Sanitize(m.typedName)))
-		}
-		b.WriteString(keys(t, "[enter] Submit  [esc] Cancel") + "\n")
-	case StateFinal:
-		line("action", "DELETE (final confirmation)", t.ErrorText)
-		if m.bulk {
-			b.WriteString(t.ErrorText.Render("WARNING: delete cannot be undone. "+plural(len(m.applies), "workflow")+" will be removed from the cluster:") + "\n")
-			renderTargetList(&b, m.applies, confirmListMax)
-		} else {
-			b.WriteString(t.ErrorText.Render("WARNING: delete cannot be undone. "+target(m.ref)+" will be removed from the cluster.") + "\n")
-		}
-		b.WriteString("Press " + t.HintKey.Render("D") + " (shift+d) to delete. Any other key cancels.\n")
+		b.WriteString("Confirm? " + keys(t, "[enter] Confirm  [esc/c] Cancel") + "\n")
 	case StateSubmitting:
 		if m.bulk {
 			line("action", actionLabel(m.action), t.Accent)

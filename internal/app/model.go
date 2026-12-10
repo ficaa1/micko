@@ -120,7 +120,7 @@ type Root struct {
 	journalWarned bool
 	// connectionReady gates mutations; data stays on screen while it is false.
 	connectionReady  bool
-	connectionFresh  bool
+	listNeedsRefresh bool
 	connectionTarget string
 
 	// rawMode renders the active pane's whole content with no border and no
@@ -182,10 +182,11 @@ type Root struct {
 	conn      *Connection
 	connector Connector
 	// profileCurrent is the connected profile, empty before the first
-	// connection. profileCursor is the file's currentProfile, which places the
-	// cursor on the first open and selects nothing by itself.
+	// connection. profileCursor is the file's currentProfile; profileListErr
+	// records any config parse error so startup opens the picker on it.
 	profileCurrent string
 	profileCursor  string
+	profileListErr string
 
 	// kindDefs are the list routes of the resource kinds beside workflows,
 	// and kindStates their collection state. cronView is the cron kind's
@@ -381,7 +382,6 @@ func NewRoot(r core.Reader, clock Clock, namespace string, interval time.Duratio
 		actionOpts:      opts,
 		profileCurrent:  opts.Profile,
 		connectionReady: true,
-		connectionFresh: true,
 		palView:         palette.New(theme),
 		registry:        newRegistry(),
 	}
@@ -431,12 +431,11 @@ type ConnectionStateMsg struct {
 }
 
 // SetConnectionState applies a transport lifecycle change. A lost forward
-// keeps the last snapshot on screen but blocks actions until a fresh one
-// arrives.
+// keeps the last snapshot on screen and blocks actions until it reconnects.
 func (m *Root) SetConnectionState(ready bool, target string) {
 	m.connectionReady = ready
 	if !ready {
-		m.connectionFresh = false
+		m.listNeedsRefresh = true
 	}
 	if target != "" {
 		m.connectionTarget = target
@@ -448,11 +447,15 @@ func (m *Root) SetConnectionState(ready bool, target string) {
 
 var _ tea.Model = (*Root)(nil)
 
-// Init starts the first list collection, or opens the profile picker when
-// the command line chose no profile.
+// Init starts the first list collection, connects to the startup profile when
+// one is unambiguous, or opens the profile picker.
 func (m *Root) Init() tea.Cmd {
 	if !m.connected() {
-		return tea.Batch(m.openProfilePicker(), m.backgroundQuery(), m.nextMascotBeat())
+		open := m.openProfilePicker()
+		if name := m.startupProfile(); name != "" {
+			return tea.Batch(open, m.switchProfile(name), m.backgroundQuery(), m.nextMascotBeat())
+		}
+		return tea.Batch(open, m.backgroundQuery(), m.nextMascotBeat())
 	}
 	list := m.startListGeneration()
 	m.beginSpan("first_list", "list")
@@ -705,7 +708,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.kindStates[m.route].loading {
 				cmds = append(cmds, m.startKindFetch(m.route))
 			}
-			if m.connectionReady && !m.connectionFresh && !m.listState.loading && !terminalWatchMode(m.watchMode) {
+			if m.connectionReady && m.listNeedsRefresh && !m.listState.loading && !terminalWatchMode(m.watchMode) {
 				cmds = append(cmds, m.startListGeneration())
 			}
 			return m, tea.Batch(append(cmds, m.armTick())...)
@@ -728,9 +731,8 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pollDue(m.detailState.polledAt, m.watchLive() && m.inSnapshot(m.selection.UID)) {
 			cmds = append(cmds, m.startDetailFetch())
 		}
-		// Only an accepted list clears a stale snapshot, so poll the list off its
-		// route while the block is up.
-		if m.connectionReady && !m.connectionFresh && !m.listState.loading {
+		// Recollect a stale list snapshot off its route once the connection is up.
+		if m.connectionReady && m.listNeedsRefresh && !m.listState.loading {
 			cmds = append(cmds, m.startListGeneration())
 		}
 		return m, tea.Batch(append(cmds, m.armTick())...)
@@ -1163,13 +1165,8 @@ func shortReason(msg string) string {
 	return msg[:max-1] + "…"
 }
 
-// staleActionReason explains why a mutation is blocked right now.
-func staleActionReason(connected bool) string {
-	if !connected {
-		return "connection lost: actions stay blocked until fresh data arrives"
-	}
-	return "data is stale: actions stay blocked until a fresh snapshot is accepted"
-}
+// connectionLostReason explains why a mutation is blocked while disconnected.
+const connectionLostReason = "connection lost: actions stay blocked until the connection returns"
 
 func (m *Root) listSummary() string {
 	st := m.listState
@@ -1451,10 +1448,7 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	st := &m.listState
 	st.loading = false
 	if msg.Err != nil {
-		// Keep the last good data. The snapshot is stale now, so mutations stay
-		// blocked until a fresh list is accepted, even if the transport is fine.
-		m.connectionFresh = false
-		m.cancelInflight("action")
+		m.listNeedsRefresh = true
 		st.lastErr = msg.Err
 		if st.staleSince.IsZero() {
 			st.staleSince = m.deps.clock.Now()
@@ -1473,7 +1467,7 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	notices := m.notifySnapshot(st.items, msg.Page.Items)
 	st.items = msg.Page.Items
 	if m.connectionReady {
-		m.connectionFresh = true
+		m.listNeedsRefresh = false
 	}
 	m.watchRV = msg.Page.ResourceVersion
 	st.incomplete = msg.Capped

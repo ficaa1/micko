@@ -62,7 +62,6 @@ func TestTerminalSizeFloor(t *testing.T) {
 	}{
 		{name: "list", marker: "Workflows"},
 		{name: "confirmation", marker: "action: DELETE", open: []string{"a", "d"}},
-		{name: "final delete", marker: "DELETE (final confirmation)", open: []string{"a", "d", "y"}},
 		{name: "help", marker: "Help", open: []string{"?", "j"}},
 		{name: "raw", marker: "RAW", open: []string{"F", "j"}},
 		{name: "palette", marker: ": cr", open: []string{":", "c", "r"}},

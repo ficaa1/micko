@@ -333,9 +333,6 @@ func Load(cfgData []byte, opts Options) (Config, error) {
 			return Config{}, fmt.Errorf("config: profile %q target requires kubeContext, service, and remotePort 1-65535", cfg.ProfileName)
 		}
 	}
-	if prof.InsecureSkipTLSVerify && prof.Service == "" {
-		return Config{}, fmt.Errorf("config: profile %q: insecureSkipTLSVerify is allowed only with a kubectl forward (service, kubeContext, remotePort)", cfg.ProfileName)
-	}
 	if cfg.AuthMode != "server" && cfg.AuthMode != "token" {
 		return Config{}, fmt.Errorf("config: authMode must be server or token")
 	}
@@ -362,8 +359,6 @@ func Load(cfgData []byte, opts Options) (Config, error) {
 //   - http/https schemes only
 //   - no userinfo
 //   - no credential-looking query parameters
-//   - non-loopback plain HTTP rejected unless explicitly allowed
-//     (loopback HTTP allowed for dev/demo)
 func (c Config) validateURL() error {
 	if c.Server == "" {
 		return nil // missing-endpoint case handled by Load
@@ -389,30 +384,7 @@ func (c Config) validateURL() error {
 			return fmt.Errorf("config: server URL query parameter %q looks like a credential and is rejected", k)
 		}
 	}
-	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
-		return fmt.Errorf(
-			"config: plain HTTP to non-loopback host %q rejected (use https; loopback http is allowed for dev/demo)", u.Hostname())
-	}
 	return nil
-}
-
-func isLoopbackHost(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	// loopback IPv4/IPv6 literals
-	for _, suffix := range []string{".127.0.0.1", "::1"} {
-		_ = suffix
-	}
-	if host == "[::1]" || host == "::1" {
-		return true
-	}
-	// 127.x.x.x
-	parts := strings.Split(host, ".")
-	if len(parts) == 4 && parts[0] == "127" {
-		return true
-	}
-	return false
 }
 
 func validateTokenSource(env, file string) error {

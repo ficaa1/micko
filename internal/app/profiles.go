@@ -16,8 +16,8 @@ type ProfileList struct {
 	// ConfigPath is the file the items came from, or where one should be
 	// written when there are none.
 	ConfigPath string
-	// Current is the profile named by currentProfile. It places the cursor on
-	// the first open and selects nothing by itself.
+	// Current is the profile named by currentProfile. Startup connects to it
+	// automatically when no --profile or --server was passed.
 	Current string
 	// Err says why the file yielded no profiles, so an unreadable config does
 	// not look like an empty one.
@@ -46,6 +46,7 @@ func (m *Root) SetConnector(c Connector) {
 // SetProfiles loads the config file's profiles into the picker.
 func (m *Root) SetProfiles(l ProfileList) {
 	m.profileCursor = l.Current
+	m.profileListErr = l.Err
 	if m.profView == nil {
 		return
 	}
@@ -53,6 +54,27 @@ func (m *Root) SetProfiles(l ProfileList) {
 	if l.Err != "" {
 		m.profView.SetError(l.Err)
 	}
+}
+
+// startupProfile returns the profile Init connects to automatically:
+// currentProfile if it names a configured profile, or the sole profile when
+// only one is configured.
+func (m *Root) startupProfile() string {
+	if m.connector == nil || m.profileListErr != "" || m.profView == nil {
+		return ""
+	}
+	items := m.profView.Items()
+	if m.profileCursor != "" {
+		for _, it := range items {
+			if it.Name == m.profileCursor {
+				return it.Name
+			}
+		}
+	}
+	if len(items) == 1 {
+		return items[0].Name
+	}
+	return ""
 }
 
 // Adopt makes c the live connection. The caller has already canceled the old
@@ -93,7 +115,7 @@ func (m *Root) Adopt(c *Connection) {
 	m.profileCurrent = c.Profile
 	// Without a port-forward there is no lifecycle event, so it starts ready.
 	m.connectionReady = true
-	m.connectionFresh = c.States == nil
+	m.listNeedsRefresh = false
 	m.connectionTarget = ""
 }
 
@@ -141,12 +163,21 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 	}
 	gen := m.connGen
 	connector := m.connector
+	ctx, cancel := context.WithCancel(context.Background())
+	m.setInflight("profile", uint64(gen), cancel)
 	return func() tea.Msg {
+		defer cancel()
 		// Close the old forward first, so two clusters are never forwarded at once.
 		if old != nil && old.Close != nil {
 			old.Close()
 		}
-		c, err := connector.Connect(context.Background(), name)
+		c, err := connector.Connect(ctx, name)
+		if ctx.Err() != nil {
+			if c != nil && c.Close != nil {
+				c.Close()
+			}
+			return profileConnectedMsg{Conn: gen, Profile: name, Err: ctx.Err()}
+		}
 		return profileConnectedMsg{Conn: gen, Profile: name, Connection: c, Err: err}
 	}
 }
@@ -161,6 +192,7 @@ func (m *Root) handleProfileConnected(msg profileConnectedMsg) tea.Cmd {
 		}
 		return nil
 	}
+	m.clearInflight("profile", uint64(msg.Conn))
 	if m.profView != nil {
 		m.profView.SetConnecting("")
 	}

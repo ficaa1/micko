@@ -21,8 +21,8 @@ Fixes go into the latest release.
   it runs `kubectl port-forward` against your kubeconfig context and stops
   it on exit.
 - HTTPS certificates are verified. `caFile` adds a private CA, and
-  `--insecure-skip-tls-verify` turns verification off for a single run with
-  a warning. Plain HTTP is allowed only to loopback addresses, and redirects
+  `insecureSkipTLSVerify: true` or `--insecure-skip-tls-verify` turns
+  verification off. Plain HTTP is allowed when configured, and redirects
   are refused.
 - What an action may do is decided by the Argo Server and the token's
   permissions. Every action asks first, and `--read-only` turns them off for

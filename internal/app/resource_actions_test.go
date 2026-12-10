@@ -129,11 +129,12 @@ func TestResourceActionJourneys(t *testing.T) {
 				m.kindStates[m.route].lastErr = core.NewAPIError(core.ErrUnavailable, 0, "stale")
 			}
 			runLine(m, "actions")
-			if c.readonly || c.demo || c.fail == "stale" {
+			if c.readonly || c.demo {
 				if m.actionView.State() != actions.StateUnavailable {
 					t.Fatal("write should be blocked")
 				}
-				typeKeys(m, c.key+"y")
+				typeKeys(m, c.key)
+				pressKey(m, tea.KeyEnter)
 				if writes != 0 {
 					t.Fatal("blocked action sent")
 				}
@@ -155,7 +156,7 @@ func TestResourceActionJourneys(t *testing.T) {
 				}
 				pressKey(m, tea.KeyEnter)
 			}
-			deliver(m, typeKeys(m, "y"))
+			deliver(m, pressKey(m, tea.KeyEnter))
 			if c.fail == "required" {
 				if writes != 0 || !strings.Contains(screen(m), "required") {
 					t.Fatal("missing required parameter was sent")
@@ -223,7 +224,7 @@ func TestResourceConfirmationFitsTerminal(t *testing.T) {
 				typeKeys(m, "j")
 			}
 			view := screen(m)
-			if !strings.Contains(view, "parameter-29") || !strings.Contains(view, "[y] Confirm") || !strings.Contains(view, "e edit") {
+			if !strings.Contains(view, "parameter-29") || !strings.Contains(view, "[enter] Confirm") || !strings.Contains(view, "e edit") {
 				t.Fatal("confirmation is inaccessible", view)
 			}
 			typeKeys(m, "e")

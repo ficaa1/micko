@@ -47,7 +47,7 @@ func (m *Root) SetJournal(j *journal.Journal) { m.deps.journal = j }
 // actionsPermitted reports whether a mutation may start now.
 func (m *Root) actionsPermitted() bool {
 	return m.actionOpts.AllowActions && !m.actionOpts.ReadOnly && !m.actionOpts.Demo &&
-		m.deps.actioner != nil && m.connectionReady && m.connectionFresh
+		m.deps.actioner != nil && m.connectionReady
 }
 
 // actionExec is copied out of the root before a command starts, so the
@@ -75,6 +75,9 @@ func (m *Root) actionExec() actionExec {
 // startAction runs one action as a cancelable command.
 func (m *Root) startAction(req core.ActionRequest) tea.Cmd {
 	if !m.actionsPermitted() {
+		if m.actionView != nil && m.actionView.State() == actions.StateSubmitting {
+			m.actionView.SetOutcome(refusedAction(req))
+		}
 		return nil
 	}
 	if req.Ref.UID == "" || req.Ref.Namespace == "" || req.Ref.Name == "" {
@@ -326,7 +329,17 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 // each result belongs to one request and a lost connection stops the rest
 // before they are sent.
 func (m *Root) startBulk(reqs []core.ActionRequest) tea.Cmd {
-	if !m.actionsPermitted() || len(reqs) == 0 || m.bulk != nil || m.hasInflight("action") {
+	if !m.actionsPermitted() {
+		if m.actionView != nil && m.actionView.State() == actions.StateSubmitting {
+			items := make([]actions.BulkItem, 0, len(reqs))
+			for _, req := range reqs {
+				items = append(items, actions.BulkItem{Result: refusedAction(req), Reason: connectionLostReason})
+			}
+			m.actionView.SetBulkOutcome(items)
+		}
+		return nil
+	}
+	if len(reqs) == 0 || m.bulk != nil || m.hasInflight("action") {
 		return nil
 	}
 	for _, req := range reqs {
@@ -379,7 +392,7 @@ func (m *Root) handleBulkStep(msg bulkStepMsg) tea.Cmd {
 		case m.actionView == nil || m.actionView.StopRequested():
 			reason = "stopped before it was sent"
 		case !m.actionsPermitted():
-			reason = "actions blocked before it was sent (" + staleActionReason(m.connectionReady) + ")"
+			reason = "actions blocked before it was sent (" + connectionLostReason + ")"
 		}
 		if reason == "" {
 			return m.bulkStep()
@@ -474,7 +487,7 @@ func (m *Root) openListActions() {
 }
 
 // openActions opens the action pane for targets, or its blocked state when
-// the data behind it is stale.
+// the connection is down.
 func (m *Root) openActions(ref core.Ref, targets []core.Summary, fromMarks bool) {
 	m.actionView = m.newActionView(ref)
 	if len(targets) > 0 {
@@ -491,10 +504,10 @@ func (m *Root) openActions(ref core.Ref, targets []core.Summary, fromMarks bool)
 	m.actionView.SetContext(m.actionOpts.Server, m.actionOpts.Profile, phase)
 	m.actionView.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	m.actionFromMarks = fromMarks
-	if m.connectionReady && m.connectionFresh {
+	if m.connectionReady {
 		m.actionView.OpenMenu()
 	} else {
-		m.actionView.OpenUnavailable(staleActionReason(m.connectionReady))
+		m.actionView.OpenUnavailable(connectionLostReason)
 	}
 }
 

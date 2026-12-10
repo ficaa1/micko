@@ -34,14 +34,9 @@ type Model struct {
 
 	// tab is the active detail section, one of the IDs in sections.
 	tab string
-	// redactByDefault is the profile's redactValues setting: when set, each
-	// workflow opens with its values hidden. revealResource is what the
-	// reader sees now; it starts from the setting for every workflow and `v`
-	// flips it for the session.
-	redactByDefault bool
-	// revealResource is the session-only explicit reveal for the resource
-	// tab. It resets when the workflow (by UID) changes and is
-	// never persisted anywhere.
+	// revealResource controls whether parameter/output values are shown.
+	// It starts from the profile's redactValues setting and `v` flips it for
+	// the session across workflow switches.
 	revealResource bool
 
 	// nodes is the flattened, scrollable outline the nodes tab renders, and
@@ -193,10 +188,6 @@ func (m *Model) SetWorkflow(wf core.Workflow, now time.Time) {
 	m.loading = false
 	m.lastErr = ""
 	m.notFound = false
-	if !sameWorkflow {
-		// Reveal is session-only per workflow: a different UID resets it.
-		m.revealResource = !m.redactByDefault
-	}
 }
 
 // SetArchived says whether the workflow shown comes from the archive.
@@ -230,7 +221,6 @@ func (m *Model) SetSize(w, h int) {
 // workflow on screen follows it at once, so switching to a profile that
 // redacts never leaves the previous profile's revealed values up.
 func (m *Model) SetRedactByDefault(redact bool) {
-	m.redactByDefault = redact
 	m.revealResource = !redact
 }
 
