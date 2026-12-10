@@ -19,9 +19,11 @@ Press `?` in micko for the same list on screen. Keys are case-sensitive:
 
 ## Palette commands
 
-`:` opens the command palette on every screen. `tab` completes, `enter` runs,
-`ctrl+p`/`ctrl+n` step through earlier commands, and after `ns` or `profile` a
-space completes the name.
+`:` opens the command palette on every screen. Use `↑`/`↓` to move the highlight.
+`tab` fills in the highlighted suggestion. `enter` runs the highlighted
+command or uses the highlighted name. After `ns` or `profile`, a space lists
+names. With no name typed or chosen with the arrows, `enter` opens the
+picker. `ctrl+p`/`ctrl+n` step through earlier commands.
 
 | Command | Does |
 | --- | --- |

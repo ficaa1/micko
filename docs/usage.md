@@ -198,10 +198,11 @@ events in the namespace.
 
 ### Command palette
 
-`:` opens the palette on every screen. Commands rank as you type, `tab`
-completes and `enter` runs; a word that names no command is reported, never
-guessed. After `ns` and `profile` a space completes the name, and
-`ctrl+p`/`ctrl+n` step through earlier commands.
+`:` opens the palette on every screen. Commands rank as you type. `tab`
+fills in the highlighted suggestion and `enter` accepts it and runs the
+command. The palette reports a command word that matches nothing. After
+`ns` or `profile`, a space lists names. `ctrl+p`/`ctrl+n` step through
+earlier commands.
 
 See [keybindings](keybindings.md#palette-commands) for every command.
 

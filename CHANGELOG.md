@@ -4,6 +4,9 @@
 
 - micko needs at least 60 columns and 12 rows. A smaller terminal shows
   resize guidance and only takes the quit keys.
+- In the command palette, `enter` runs the highlighted command or uses
+  the highlighted namespace or profile. With no name typed or chosen
+  with the arrows, `ns` and `profile` open their pickers.
 
 ## 0.9.1
 

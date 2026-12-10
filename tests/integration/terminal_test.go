@@ -300,11 +300,11 @@ func TestPTYDemoJourneys(t *testing.T) {
 		{"the palette types q, switches namespace and lists every one", 120, 30, []step{
 			{keys: []string{":", "q"}, clear: true, want: []string{"leave micko"}},
 			{keys: []string{"esc"}},
-			{keys: []string{":", "ns ml", "tab", "enter"}, clear: true, want: []string{"namespace: demo-ml", "ml-batch-infer"}},
+			{keys: []string{":", "ns ml", "enter"}, clear: true, want: []string{"namespace: demo-ml", "ml-batch-infer"}},
 			{keys: []string{"0"}, clear: true, want: []string{"in 2 namespaces", "demo-ml    demo-ml-batch-infer"}},
 		}, []string{":quit", "enter"}},
 		{"cron workflows drill into their runs", 120, 30, []step{
-			{keys: []string{":cron", "enter"}, clear: true, want: []string{"Sort: next run, suspended last", "demo-weekly-compaction"}},
+			{keys: []string{":cronw", "enter"}, clear: true, want: []string{"Sort: next run, suspended last", "demo-weekly-compaction"}},
 			{keys: []string{"enter"}, clear: true, want: []string{"Workflows ← cron demo-etl-hourly", "Phase: All"}},
 			{keys: []string{"esc"}, clear: true, want: []string{"Sort: next run, suspended last"}},
 		}, nil},

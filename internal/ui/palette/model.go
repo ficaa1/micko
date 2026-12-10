@@ -13,9 +13,8 @@
 // two messages, RunMsg for a known command or UnknownMsg for anything else,
 // and the root turns RunMsg into an effect through its own registry.
 //
-// Enter runs exactly what was typed. A highlighted suggestion is inserted by
-// tab, never by enter: a palette that ran its best guess would turn a typo
-// into a namespace switch.
+// Enter runs the highlighted suggestion when the query is non-empty or the
+// reader has moved the highlight. A word with no match is reported.
 package palette
 
 import (
@@ -53,13 +52,13 @@ func (c Command) Usage() string {
 }
 
 // RunMsg is the palette's output for a known command: the canonical name and
-// the trimmed text after it (empty when none was typed).
+// the trimmed argument, if supplied.
 type RunMsg struct {
 	Name string
 	Arg  string
 }
 
-// UnknownMsg reports that enter was pressed on text that names no command.
+// UnknownMsg reports a submitted line that could not resolve to a command.
 // Input is the trimmed line; the root sanitizes it before showing it.
 type UnknownMsg struct{ Input string }
 
@@ -83,6 +82,9 @@ type Model struct {
 	// sel indexes the suggestion list. It resets to the best match on every
 	// edit, so the highlight never points at a row that moved.
 	sel int
+	// moved is set when the arrows pick a row, so enter takes it even with
+	// nothing typed.
+	moved bool
 
 	// history holds the lines of commands that ran, oldest first. histPos is
 	// the entry on screen while recalling; len(history) means the reader's
@@ -115,6 +117,7 @@ func (m *Model) Open() {
 	m.open = true
 	m.buf = ""
 	m.sel = 0
+	m.moved = false
 	m.histPos = len(m.history)
 	m.draft = ""
 }
@@ -135,8 +138,7 @@ func Parse(line string) (word, arg string, staged bool) {
 }
 
 // Find resolves a typed word to a command by exact name or alias, ignoring
-// case. It never resolves a partial word: that is the rule that keeps enter
-// from guessing.
+// case.
 func Find(cmds []Command, word string) (Command, bool) {
 	w := strings.ToLower(strings.TrimSpace(word))
 	if w == "" {
@@ -154,7 +156,7 @@ func Find(cmds []Command, word string) (Command, bool) {
 
 // suggestion is one row of the list under the input.
 type suggestion struct {
-	// Value is the whole line tab puts in the input.
+	// Value is the whole line accepted by tab or enter.
 	Value string
 	// Label is what the row names: a command's usage or an argument value.
 	Label string
@@ -212,7 +214,7 @@ func (m *Model) suggestions() []suggestion {
 // Update implements the dialog's key matrix.
 //
 //	esc              close
-//	enter            run the typed line exactly as typed
+//	enter            run the highlighted suggestion or the typed line
 //	tab              complete the highlighted suggestion
 //	up / down        move the highlight
 //	ctrl+p / ctrl+n  previous / next line from this session's history
@@ -262,15 +264,22 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// submit closes the palette and reports the line. An empty line only closes:
-// enter on nothing is the reader changing their mind.
+// submit closes the palette and reports the resolved line, if any.
 func (m *Model) submit() tea.Cmd {
+	word, arg, staged := Parse(m.buf)
+	query := word
+	if staged {
+		query = arg
+	}
 	line := strings.TrimSpace(m.buf)
+	if s := m.suggestions(); len(s) > 0 && (strings.TrimSpace(query) != "" || m.moved) {
+		line = strings.TrimSpace(s[m.clampSel(len(s))].Value)
+	}
 	m.Close()
 	if line == "" {
 		return nil
 	}
-	word, arg, _ := Parse(line)
+	word, arg, _ = Parse(line)
 	c, ok := Find(m.commands, word)
 	if !ok {
 		return func() tea.Msg { return UnknownMsg{Input: line} }
@@ -285,6 +294,7 @@ func (m *Model) submit() tea.Cmd {
 func (m *Model) edit(s string) {
 	m.buf = s
 	m.sel = 0
+	m.moved = false
 	m.histPos = len(m.history)
 	m.draft = s
 }
@@ -318,6 +328,7 @@ func (m *Model) recall(delta int) {
 		m.buf = m.history[pos]
 	}
 	m.sel = 0
+	m.moved = false
 }
 
 func (m *Model) moveSel(delta int) {
@@ -327,6 +338,7 @@ func (m *Model) moveSel(delta int) {
 		return
 	}
 	m.sel = (m.clampSel(n) + delta + n) % n
+	m.moved = true
 }
 
 func (m *Model) clampSel(n int) int {

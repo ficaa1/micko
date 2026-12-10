@@ -113,9 +113,7 @@ func TestTyping(t *testing.T) {
 	}
 }
 
-// Enter runs a command named by its name or any alias with the trimmed
-// argument, never guesses from a partial word, and closes; esc and an empty
-// line close without running anything.
+// Enter resolves the highlighted suggestion or typed line and closes the palette.
 func TestEnter(t *testing.T) {
 	cases := []struct {
 		name string
@@ -127,8 +125,19 @@ func TestEnter(t *testing.T) {
 		{"alias with an argument", []string{"ctx", "space", "prod", "enter"}, RunMsg{Name: "profile", Arg: "prod"}},
 		{"argument trimmed", []string{"ns", "space", "space", "space", "demo-ml", "space", "enter"}, RunMsg{Name: "ns", Arg: "demo-ml"}},
 		{"short alias", []string{"q", "enter"}, RunMsg{Name: "quit"}},
-		{"partial word", []string{"work", "enter"}, UnknownMsg{Input: "work"}},
+		{"partial command", []string{"work", "enter"}, RunMsg{Name: "workflows"}},
+		{"partial command opens picker", []string{"n", "enter"}, RunMsg{Name: "ns"}},
+		{"partial namespace", []string{"ns", "space", "ml", "enter"}, RunMsg{Name: "ns", Arg: "demo-ml"}},
+		{"partial profile", []string{"ctx", "space", "pr", "enter"}, RunMsg{Name: "profile", Arg: "prod"}},
+		{"empty argument opens picker", []string{"ns", "space", "enter"}, RunMsg{Name: "ns"}},
+		{"highlighted namespace with empty query", []string{"ns", "space", "down", "enter"}, RunMsg{Name: "ns", Arg: "demo"}},
+		{"highlighted namespace with typed query", []string{"ns", "space", "d", "down", "enter"}, RunMsg{Name: "ns", Arg: "demo-ml"}},
+		{"edit resets the highlight", []string{"ns", "space", "d", "down", "backspace", "enter"}, RunMsg{Name: "ns"}},
+		{"unmatched argument", []string{"ns", "space", "custom", "enter"}, RunMsg{Name: "ns", Arg: "custom"}},
+		{"argument to command that takes none", []string{"all", "space", "now", "enter"}, RunMsg{Name: "all", Arg: "now"}},
+		{"unmatched command", []string{"zzz", "enter"}, UnknownMsg{Input: "zzz"}},
 		{"empty line", []string{"enter"}, nil},
+		{"highlighted command with empty query", []string{"down", "enter"}, RunMsg{Name: "ns"}},
 		{"esc", []string{"wf", "esc"}, nil},
 	}
 	for _, c := range cases {
@@ -172,34 +181,48 @@ func TestTabCompletion(t *testing.T) {
 	}
 }
 
-// ctrl+p walks back through the commands that ran, newest first, with a
-// repeat stored once and an unknown command not at all; ctrl+n walks forward
-// to the line the reader was typing.
+// History skips unknown commands and consecutive repeats of resolved lines.
 func TestHistory(t *testing.T) {
 	m := newPalette(testCommands)
-	for _, line := range [][]string{{"wf"}, {"ns", "space", "demo"}, {"ns", "space", "demo"}, {"all"}, {"work"}} {
+	for _, line := range [][]string{
+		{"wf"},
+		{"work"},
+		{"all"},
+		{"ns", "space", "ml"},
+		{"ns", "space", "demo-ml"},
+		{"ns", "space", "demo"},
+		{"zzz"},
+	} {
 		m.Open()
 		press(m, append(line, "enter")...)
 	}
 	m.Open()
-	press(m, "pro")
+	press(m, "ns", "space")
 	steps := []struct {
 		key  string
 		want string
 	}{
-		{"ctrl+p", ": all_"},
 		{"ctrl+p", ": ns demo_"},
+		{"ctrl+p", ": ns demo-ml_"},
+		{"ctrl+p", ": all_"},
+		{"ctrl+p", ": workflows_"},
 		{"ctrl+p", ": wf_"},
 		{"ctrl+p", ": wf_"},
-		{"ctrl+n", ": ns demo_"},
+		{"ctrl+n", ": workflows_"},
 		{"ctrl+n", ": all_"},
-		{"ctrl+n", ": pro_"},
+		{"ctrl+n", ": ns demo-ml_"},
+		{"ctrl+n", ": ns demo_"},
+		{"down", ": ns demo_"},
+		{"ctrl+n", ": ns _"},
 	}
 	for i, s := range steps {
 		press(m, s.key)
 		if got := input(m); got != s.want {
 			t.Fatalf("step %d, %s: input = %q, want %q", i, s.key, got, s.want)
 		}
+	}
+	if got := press(m, "enter"); got != (RunMsg{Name: "ns"}) {
+		t.Errorf("enter on the restored draft = %#v, want the namespace picker", got)
 	}
 }
 
@@ -308,13 +331,13 @@ func TestWindowFollowsTheHighlight(t *testing.T) {
 // nor the command enter reports.
 func TestControlTextIsNotTyped(t *testing.T) {
 	m := newPalette(testCommands)
-	press(m, "ok")
+	press(m, "ok!")
 	m.Update(tea.KeyPressMsg{Code: 'x', Text: "\x1b[31m"})
 	m.Update(tea.KeyPressMsg{Code: 'y', Text: "\x1b]0;t\x07"})
-	if got := input(m); got != ": ok_" {
+	if got := input(m); got != ": ok!_" {
 		t.Errorf("input = %q, want only the printable text", got)
 	}
-	if got := press(m, "enter"); got != (UnknownMsg{Input: "ok"}) {
+	if got := press(m, "enter"); got != (UnknownMsg{Input: "ok!"}) {
 		t.Errorf("enter = %#v, want the typed text alone", got)
 	}
 }

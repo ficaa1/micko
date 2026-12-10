@@ -286,8 +286,8 @@ func TestCommandHelpAndQuit(t *testing.T) {
 func TestUnknownCommandIsReported(t *testing.T) {
 	m, _ := demoRoot(t)
 	gen := m.connGen
-	runLine(m, "workflo")
-	if !strings.Contains(m.flash, "unknown command: workflo") {
+	runLine(m, "zzz")
+	if !strings.Contains(m.flash, "unknown command: zzz") {
 		t.Fatalf("flash = %q", m.flash)
 	}
 	if m.connGen != gen || m.route != RouteList {
