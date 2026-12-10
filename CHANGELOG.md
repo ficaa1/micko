@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
 
 - micko needs at least 60 columns and 12 rows. A smaller terminal shows
   resize guidance and only takes the quit keys.
