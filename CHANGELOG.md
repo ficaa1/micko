@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
 
 - Browser SSO login. Run `micko login PROFILE`, or press `Ctrl+L` (or type
   `:login`) in micko, sign in, then paste what Argo's **Copy to clipboard**
