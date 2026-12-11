@@ -132,7 +132,8 @@ func (c *Credentials) resolve(ctx context.Context) (string, time.Time, error) {
 		return "", time.Time{}, errors.New("kubectl could not read the selected context's kubeconfig")
 	}
 	var view struct {
-		Users []struct {
+		CurrentContext string `json:"current-context"`
+		Users          []struct {
 			Name string
 			User struct {
 				Token     string
@@ -144,6 +145,11 @@ func (c *Credentials) resolve(ctx context.Context) (string, time.Time, error) {
 	}
 	if json.Unmarshal(out, &view) != nil || len(view.Users) != 1 {
 		return "", time.Time{}, errors.New("kubectl did not return one kubeconfig user for the selected context")
+	}
+	// A connection keeps the context it started with, so switching kubectl's
+	// current context never sends another cluster's credential to this server.
+	if c.kubeContext == "" {
+		c.kubeContext = view.CurrentContext
 	}
 	user := view.Users[0].User
 	switch {

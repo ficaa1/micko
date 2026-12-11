@@ -335,6 +335,14 @@ func TestSSORotationOnLiveConnection(t *testing.T) {
 					t.Fatal(err)
 				}
 				if i == 0 && mode == "token" {
+					edited, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					edited = append(edited, "    pipeCommand: lnav\n"...)
+					if err := os.WriteFile(path, edited, 0o600); err != nil {
+						t.Fatal(err)
+					}
 					if err := conn.EnableSSO(); err != nil {
 						t.Fatal(err)
 					}
@@ -344,7 +352,7 @@ func TestSSORotationOnLiveConnection(t *testing.T) {
 					}
 					for _, connector := range []*Connector{c, reopened} {
 						p, err := connector.LoadProfile("ui")
-						if err != nil || p.AuthMode != "sso" || p.TokenEnv != "" || p.TokenFile != "" || p.WebURL != "https://ui.test" {
+						if err != nil || p.AuthMode != "sso" || p.TokenEnv != "" || p.TokenFile != "" || p.WebURL != "https://ui.test" || p.PipeCommand != "lnav" {
 							t.Fatalf("upgraded profile = %+v, %v", p, err)
 						}
 					}

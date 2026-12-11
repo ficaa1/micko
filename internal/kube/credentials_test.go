@@ -67,6 +67,23 @@ func TestKubeconfigCredentials(t *testing.T) {
 	}
 }
 
+// A refresh reads the context the connection started with, not kubectl's
+// current context at the time of the refresh.
+func TestCredentialsKeepStartingContext(t *testing.T) {
+	view := "config view --minify --raw --flatten -o json"
+	p := NewCredentials(fake(map[string]string{
+		view:                      `{"current-context":"first","users":[{"user":{"token":"first-token"}}]}`,
+		view + " --context first": `{"current-context":"first","users":[{"user":{"token":"first-token-2"}}]}`,
+	}), "")
+	for _, want := range []string{"first-token", "first-token-2"} {
+		got, err := p.Token(t.Context())
+		if err != nil || got != want {
+			t.Fatalf("token = %q, %v; want %q", got, err, want)
+		}
+		p.Invalidate(got)
+	}
+}
+
 func TestExecCredentialRefresh(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

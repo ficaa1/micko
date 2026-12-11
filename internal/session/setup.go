@@ -107,11 +107,18 @@ func (c *Connector) Save(name string, d profiles.Draft) ([]profiles.Item, error)
 	return items, err
 }
 
-// LoadProfile reads the stored configuration for one named profile.
+// LoadProfile reads one named profile from the config file as it is now, so
+// a save built on it keeps changes made to the file outside micko.
 func (c *Connector) LoadProfile(name string) (config.Profile, error) {
-	c.mu.Lock()
-	data := c.data
-	c.mu.Unlock()
+	if c.path == "" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return config.LoadProfile(c.data, name)
+	}
+	data, err := os.ReadFile(c.path)
+	if err != nil {
+		return config.Profile{}, fmt.Errorf("read config: %w", err)
+	}
 	return config.LoadProfile(data, name)
 }
 
