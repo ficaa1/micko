@@ -99,22 +99,33 @@ export ARGO_TOKEN="$(argo auth token)"
 micko --profile prod
 ```
 
-micko reads `tokenEnv` or `tokenFile` on each request. For Argo server auth,
-set `authMode: server`. For Argo client auth, `authMode: kube` uses the
-selected kubeconfig context's bearer credentials, including exec plugins.
-If Argo rejects a kube token on a read, micko refreshes it and retries once
-when the credential changes.
-
-For browser SSO, set the profile’s `webURL` to the public Argo UI address,
-or use its non-loopback HTTPS `server`. Run `micko login prod`, or press
-`Ctrl+L` or type `:login` in the TUI after an authentication error. Sign in,
-choose **Copy to clipboard** on Argo’s `/userinfo` page, and paste into micko.
-A successful login switches the profile to `authMode: sso` and clears its
-`tokenEnv` and `tokenFile` settings.
-
 Run `micko --demo` to browse synthetic workflows offline in read-only mode.
 The same demo runs in a browser at
 <https://www.filipbiljic.com/micko/demo/>.
+
+## Login modes
+
+Each profile has an `authMode` that tells micko how to sign in to Argo. Pick
+the one that matches how your Argo Server is set up.
+
+| Mode | Use it when | What you set |
+| --- | --- | --- |
+| `token` (default) | You have an Argo token | `tokenEnv` (an environment variable) or `tokenFile` (a file path) |
+| `server` | Argo doesn't ask for a login | Nothing |
+| `kube` | Argo accepts your Kubernetes login | Nothing; micko uses your kubeconfig, and refreshes the login when it expires |
+| `sso` | You sign in to Argo in a browser | `webURL`, the address you open Argo at in your browser (not needed if `server` is already that HTTPS address) |
+
+Setup asks which mode to use when Argo needs a login. To change it later,
+press `P`, pick the profile and press `e`.
+
+**Signing in with SSO:**
+
+1. Run `micko login prod`, or press `Ctrl+L` in micko.
+2. Sign in to Argo in the browser that opens.
+3. On the page Argo shows next, click **Copy to clipboard**.
+4. Paste into micko and press `enter`.
+
+micko remembers the login. When it expires, press `Ctrl+L` and sign in again.
 
 ## Compatibility
 
