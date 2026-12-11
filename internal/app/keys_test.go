@@ -84,7 +84,7 @@ func TestTextEntryOwnsPrintableKeys(t *testing.T) {
 			m.Adopt(mustConnect(t, conn, "dev"))
 			m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 			return m
-		}, "P", typed},
+		}, "P/", typed},
 		{"node find", openDetailNodes, "/", "find " + typed},
 		{"cron filter", func(t *testing.T) *Root { m, _ := cronRoot(t); return m }, "/", "Search: " + typed},
 	}

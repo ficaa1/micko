@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ficaa1/micko/internal/auth"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,9 +31,7 @@ const (
 	DefaultSkin = "default"
 )
 
-// Profile is one named server connection. Token material is never stored
-// here: server auth sends none; token auth reads TokenEnv or TokenFile
-// on each request to support rotation. The two sources are mutually exclusive.
+// Profile names a server and its credential source.
 type Profile struct {
 	KubeContext string `yaml:"kubeContext,omitempty"`
 	Service     string `yaml:"service,omitempty"`
@@ -98,6 +97,35 @@ type File struct {
 	Mascot string `yaml:"mascot,omitempty"`
 	// Notifications says which workflow changes notify the reader and how.
 	Notifications *notifyFile `yaml:"notifications,omitempty"`
+}
+
+// GlobalSettings retains omitted values so editing another field preserves their defaults.
+type GlobalSettings struct {
+	CurrentProfile  string
+	RefreshInterval string
+	Skin            string
+	Mascot          string
+	Journal         *bool
+	RedactValues    bool
+	NotifySuspended bool
+	NotifyWatched   *bool
+	NotifyVia       []NotifyVia
+	NotifySound     string
+	NotifyActivate  string
+}
+
+func LoadGlobalSettings(data []byte) (GlobalSettings, error) {
+	var f File
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return GlobalSettings{}, err
+	}
+	s := GlobalSettings{CurrentProfile: f.CurrentProfile, RefreshInterval: f.RefreshIntervalRaw,
+		Skin: f.Skin, Mascot: f.Mascot, Journal: f.Journal, RedactValues: f.RedactValues}
+	if n := f.Notifications; n != nil {
+		s.NotifySuspended, s.NotifyWatched, s.NotifyVia = n.Suspended, n.Watched, n.Via
+		s.NotifySound, s.NotifyActivate = n.Sound, n.Activate
+	}
+	return s, nil
 }
 
 // Mascot is where Mićko sits: nowhere, perched on the pane's top border, or
@@ -183,12 +211,15 @@ type Config struct {
 	Skin string
 	// RedactValues starts every workflow with its parameter and output
 	// values hidden; `v` still reveals them for the session.
-	RedactValues    bool
-	AuthMode        string
-	TokenEnv        string
-	TokenFile       string
-	CAFile          string
-	RefreshInterval time.Duration
+	RedactValues bool
+	// ProfileSkin and ProfileRedact keep profile overrides in effect when file defaults change.
+	ProfileSkin, ProfileRedact bool
+	AuthMode                   string
+	SSO                        *auth.SSO
+	TokenEnv                   string
+	TokenFile                  string
+	CAFile                     string
+	RefreshInterval            time.Duration
 	// InsecureSkipTLSVerify comes only from an explicit flag/config value;
 	// when set, the UI must render a permanent warning.
 	InsecureSkipTLSVerify bool
@@ -279,6 +310,7 @@ func Load(cfgData []byte, opts Options) (Config, error) {
 	if prof.RedactValues != nil {
 		cfg.RedactValues = opts.RedactValues || *prof.RedactValues
 	}
+	cfg.ProfileSkin, cfg.ProfileRedact = strings.TrimSpace(prof.Skin) != "", prof.RedactValues != nil
 	cfg.Namespace = firstNonEmpty(opts.Namespace, prof.Namespace)
 	cfg.AuthMode = firstNonEmpty(opts.AuthMode, prof.AuthMode, "token")
 	cfg.TokenEnv = prof.TokenEnv
@@ -328,19 +360,30 @@ func Load(cfgData []byte, opts Options) (Config, error) {
 	if cfg.Namespace == "" {
 		return Config{}, fmt.Errorf("config: namespace missing (set namespace in profile %q or --namespace)", cfg.ProfileName)
 	}
-	if cfg.ProfileName != "" && (prof.Service != "" || prof.KubeContext != "" || prof.RemotePort != 0) {
+	contextOnly := cfg.AuthMode == "kube" || cfg.AuthMode == "sso"
+	if cfg.ProfileName != "" && (prof.Service != "" || (prof.KubeContext != "" && !contextOnly) || prof.RemotePort != 0) {
 		if prof.KubeContext == "" || prof.Service == "" || prof.RemotePort < 1 || prof.RemotePort > 65535 {
 			return Config{}, fmt.Errorf("config: profile %q target requires kubeContext, service, and remotePort 1-65535", cfg.ProfileName)
 		}
 	}
-	if cfg.AuthMode != "server" && cfg.AuthMode != "token" {
-		return Config{}, fmt.Errorf("config: authMode must be server or token")
+	switch cfg.AuthMode {
+	case "token":
+		if cfg.TokenEnv == "" && cfg.TokenFile == "" {
+			return Config{}, fmt.Errorf("config: token source missing: set tokenEnv or tokenFile for profile %q", cfg.ProfileName)
+		}
+	case "server", "kube", "sso":
+		if cfg.TokenEnv != "" || cfg.TokenFile != "" {
+			return Config{}, fmt.Errorf("config: authMode %s cannot be combined with tokenEnv or tokenFile", cfg.AuthMode)
+		}
+	default:
+		return Config{}, fmt.Errorf("config: authMode must be server, token, kube or sso")
 	}
-	if cfg.AuthMode == "server" && (cfg.TokenEnv != "" || cfg.TokenFile != "") {
-		return Config{}, fmt.Errorf("config: authMode server cannot be combined with tokenEnv or tokenFile")
-	}
-	if cfg.AuthMode == "token" && cfg.TokenEnv == "" && cfg.TokenFile == "" {
-		return Config{}, fmt.Errorf("config: token source missing: set tokenEnv or tokenFile, or authMode: server in profile %q", cfg.ProfileName)
+	if cfg.AuthMode == "sso" {
+		login, err := auth.NewSSO(cfg.ProfileName, cfg.WebURL, cfg.Server)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: %w", err)
+		}
+		cfg.SSO = login
 	}
 	if err := validateTokenSource(cfg.TokenEnv, cfg.TokenFile); err != nil {
 		return Config{}, err
@@ -525,6 +568,24 @@ type ProfileSummary struct {
 	Name      string
 	Server    string
 	Namespace string
+}
+
+// LoadProfile reads one raw profile entry from cfgData without applying
+// defaults or CLI overrides, so editors and config updaters keep unset fields
+// untouched.
+func LoadProfile(cfgData []byte, name string) (Profile, error) {
+	if len(cfgData) == 0 {
+		return Profile{}, fmt.Errorf("config: profile %q not found", name)
+	}
+	var f File
+	if err := yaml.Unmarshal(cfgData, &f); err != nil {
+		return Profile{}, fmt.Errorf("config: parse: %w", err)
+	}
+	p, ok := f.Profiles[name]
+	if !ok {
+		return Profile{}, fmt.Errorf("config: profile %q not found", name)
+	}
+	return p, nil
 }
 
 // ListProfiles reports the profiles a config file declares, sorted by name,

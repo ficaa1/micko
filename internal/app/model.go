@@ -136,12 +136,15 @@ type Root struct {
 	// tickArmed guards the single poll chain, which every route re-arms. Two
 	// live chains would double the poll rate.
 	tickArmed bool
+	tickGen   int
 	// gPending is the armed half of vim's gg while the raw view is up.
 	gPending bool
 
 	// flash is the footer report of the last explicit command, cleared by the
 	// next key.
-	flash string
+	flash        string
+	loginInput   *shared.SecretInput
+	loginWarning string
 
 	webURL string
 
@@ -484,7 +487,7 @@ func (m *Root) armTick() tea.Cmd {
 		return nil
 	}
 	m.tickArmed = true
-	return m.deps.tickCmd()
+	return m.deps.tickCmd(tickMsg{gen: m.tickGen})
 }
 
 // escLeavesRoute reports whether esc goes back from the active route rather
@@ -535,6 +538,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.nextMascotBeat()
 
 	case tea.PasteMsg:
+		if m.loginInput != nil {
+			return m, m.updateLogin(msg)
+		}
 		if m.terminalTooSmall() {
 			return m, nil
 		}
@@ -560,6 +566,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.loginInput != nil {
+			return m, m.updateLogin(msg)
+		}
 		// A non-idle action modal owns all remaining input.
 		if m.actionView != nil && m.actionView.State() != actions.StateIdle {
 			had := m.actionView.State()
@@ -579,14 +588,14 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.namespaceDialogOpen() {
 			return m, m.nsView.Update(msg)
 		}
-		// The profile picker owns printable keys too. Before the first connection
-		// there is no session to return to, so esc quits, except in the wizard,
-		// where it steps back.
+		// Esc quits only from the unfiltered top-level picker before connecting.
 		if m.profileDialogOpen() {
-			if gk.Back.Matches(key) && !m.connected() && !m.profView.Connecting() && !m.profView.InSetup() {
+			m.flash = ""
+			cmd := m.profView.Update(msg)
+			if gk.Back.Matches(key) && !m.connected() && !m.profileDialogOpen() {
 				return m, m.quit()
 			}
-			return m, m.profView.Update(msg)
+			return m, cmd
 		}
 		// The help overlay owns every remaining key; q closes it.
 		if m.help.IsOpen() {
@@ -626,6 +635,8 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if !m.textEntryActive() {
 			switch {
+			case gk.Login.Matches(key):
+				return m, m.startLogin()
 			case gk.Palette.Matches(key):
 				// The palette opens on every route except the raw view.
 				return m, m.openPalette()
@@ -718,6 +729,9 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
+		if msg.gen != m.tickGen {
+			return m, nil
+		}
 		m.tickArmed = false
 		// A kind's route polls its own list on the tick, whatever the workflow
 		// watch's state: a token refused workflows may still read the kind.
@@ -855,6 +869,37 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case profiles.SwitchMsg:
 		return m, m.switchProfile(msg.Profile)
 
+	case profiles.OpenSettingsMsg:
+		return m, m.openSettings()
+	case profiles.SettingsSnapshot:
+		return m, m.applySettings(msg)
+	case profiles.ProfileCosmeticMsg:
+		return m, m.applyProfileCosmetic(msg)
+	case profiles.DefaultChangedMsg:
+		m.profileCursor = msg.Profile
+		m.flash = "default profile cleared"
+		if msg.Profile != "" {
+			m.flash = "default profile: " + msg.Profile
+		}
+		return m, nil
+	case profiles.DeletedMsg:
+		m.profileCursor = msg.Default
+		m.flash = "deleted profile: " + msg.Profile
+		if msg.Profile == m.profileCurrent {
+			old := m.disconnect()
+			if old != nil && old.Close != nil {
+				return m, func() tea.Msg { old.Close(); return nil }
+			}
+		}
+		return m, nil
+	case profiles.EditedMsg:
+		m.profileCursor = msg.Default
+		if msg.OldProfile == m.profileCurrent {
+			return m, m.switchProfile(msg.Profile)
+		}
+		m.flash = "saved profile: " + msg.Profile
+		return m, nil
+
 	case profiles.ReplyMsg:
 		return m, m.profView.Update(msg)
 
@@ -921,7 +966,7 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func terminalWatchMode(mode string) bool {
-	return mode == "authentication/permission required" || mode == "rate limited; refresh required"
+	return mode == watchAuthRequired || mode == watchAuthRequired+ssoLoginHint || mode == "rate limited; refresh required"
 }
 
 func (m *Root) terminalTooSmall() bool {
@@ -966,6 +1011,16 @@ func (m *Root) View() tea.View {
 		MascotPose:  m.mascotBeats()[m.mascotBeat].Pose,
 	}
 
+	if m.loginInput != nil {
+		f.Title, f.Route = "SSO login — "+m.conn.Profile, "login"
+		f.Help, f.Hints = "", "enter save  ctrl+o open browser  ctrl+y copy url  ctrl+u clear  esc cancel"
+		f.Body = m.loginLines(f.BodyWidth())
+		return m.finishView(f)
+	}
+	if m.showLoginHint() {
+		f.Help = "ctrl+l / :login SSO  " + f.Help
+	}
+
 	// An action modal replaces the pane, so the route behind it cannot be
 	// mistaken for the target.
 	if m.actionView != nil && m.actionView.State() != actions.StateIdle {
@@ -981,7 +1036,7 @@ func (m *Root) View() tea.View {
 		return m.finishView(f)
 	}
 	if m.profileDialogOpen() {
-		f.Title = "Profile"
+		f.Title = m.profView.PaneTitle()
 		f.Route = "profile"
 		f.Hints = m.profView.Hints()
 		if m.profView.Connecting() {
@@ -1653,7 +1708,7 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 		m.listView.SetStatus(m.listErrorStatus(msg.Err), m.listErrorText(msg.Err), m.deps.clock.Now().Sub(st.staleSince))
 		switch msg.Err.Kind {
 		case core.ErrUnauthenticated, core.ErrForbidden:
-			m.watchMode = "authentication/permission required"
+			m.watchMode = watchAuthRequired
 			return nil
 		case core.ErrRateLimited:
 			m.watchMode = "rate limited; refresh required"
@@ -1723,10 +1778,11 @@ func (m *Root) listErrorStatus(ae *core.APIError) workflowlist.Status {
 // all-namespaces view it also names the key back to one namespace, since a
 // token is often refused the cluster-wide list.
 func (m *Root) listErrorText(ae *core.APIError) string {
+	text := m.ssoAuthText(ae, ae.Message)
 	if !m.listAcrossNamespaces() {
-		return ae.Message
+		return text
 	}
-	return "all namespaces: " + ae.Message + " — press 0 to return to " + m.deps.namespace
+	return "all namespaces: " + text + " — press 0 to return to " + m.deps.namespace
 }
 
 // handleDetailLoaded applies a detail result unless it is stale or its UID
@@ -1759,7 +1815,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 		}
 		st.lastErr = msg.Err
 		st.loading = false
-		m.detailView.SetError(msg.Err.Message)
+		m.detailView.SetError(m.ssoAuthText(msg.Err, msg.Err.Message))
 		if st.dirty && m.route == RouteDetail && m.selection == msg.Ref {
 			st.dirty = false
 			return m.startDetailFetch()
@@ -1886,7 +1942,7 @@ func (m *Root) handleLogRecord(msg logRecordMsg) tea.Cmd {
 				m.logsView.SetPhase(logs.PhaseCanceled)
 			case m.archivedLogOutcome(msg.Err):
 			case msg.Err != nil:
-				m.logsView.SetError(msg.Err.Error())
+				m.logsView.SetError(m.ssoAuthText(msg.Err, msg.Err.Error()))
 			default:
 				m.logsView.SetPhase(logs.PhaseEnded)
 			}

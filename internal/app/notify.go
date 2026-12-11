@@ -106,12 +106,7 @@ func (m *Root) armWatchedCheck() tea.Cmd {
 		return nil
 	}
 	m.watchedArmed = true
-	gen := m.watchedGen
-	tick := m.deps.tickCmd()
-	return func() tea.Msg {
-		tick()
-		return watchedTickMsg{gen: gen}
-	}
+	return m.deps.tickCmd(watchedTickMsg{gen: m.watchedGen})
 }
 
 // listCovers reports whether the list keeps the workflow's state current:

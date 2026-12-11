@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
@@ -40,13 +41,13 @@ type Draft struct {
 	Server    Server
 	Namespace string
 	// HTTP is set when the server answers plain HTTP behind the forward.
-	HTTP bool
-	// ServerAuth is set when the server answered without a token.
-	ServerAuth bool
-	TokenEnv   string
-	TokenFile  string
-	CAFile     string
-	Insecure   bool
+	HTTP      bool
+	AuthMode  string
+	WebURL    string
+	TokenEnv  string
+	TokenFile string
+	CAFile    string
+	Insecure  bool
 }
 
 // Outcome is what a probe found.
@@ -81,6 +82,8 @@ const (
 	stepServer
 	stepNamespace
 	stepCheck
+	stepAuth
+	stepWebURL
 	stepToken
 	stepTrust
 	stepCA
@@ -95,6 +98,13 @@ var (
 	envName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	nameJunk = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 )
+
+var authDescriptions = map[string]string{
+	"kube":   "kubeconfig credentials for Argo client auth",
+	"sso":    "browser login via Argo /userinfo",
+	"token":  "environment variable or token file",
+	"server": "no bearer token",
+}
 
 // wizard is the new-profile flow: context, server, namespace, a probe that
 // finds out what auth and TLS the server needs, then a name.
@@ -214,6 +224,10 @@ func (m *Model) updateSetup(msg tea.Msg) tea.Cmd {
 	if m.w.busy {
 		return nil
 	}
+	if s == "ctrl+a" && (m.w.step == stepName || m.w.step == stepFailed || m.w.step == stepToken || m.w.step == stepWebURL) {
+		m.chooseAuth()
+		return nil
+	}
 	switch m.w.step {
 	case stepTrust:
 		switch s {
@@ -230,7 +244,7 @@ func (m *Model) updateSetup(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
-	list := m.w.step == stepContext || m.w.step == stepServer || m.w.step == stepNamespace
+	list := m.w.step == stepContext || m.w.step == stepServer || m.w.step == stepNamespace || m.w.step == stepAuth
 	switch s {
 	case "enter":
 		return m.submit()
@@ -268,6 +282,8 @@ func (m *Model) back() tea.Cmd {
 	case stepServer:
 		m.w.step = stepContext
 		m.showList(m.w.contexts, m.w.draft.Context)
+	case stepToken, stepWebURL:
+		m.chooseAuth()
 	case stepCA:
 		m.w.step, m.w.input = stepTrust, ""
 	default:
@@ -341,9 +357,31 @@ func (m *Model) submit() tea.Cmd {
 			return nil
 		}
 		m.w.draft.Namespace = ns
-		m.w.draft.ServerAuth, m.w.draft.TokenEnv, m.w.draft.TokenFile = false, "", ""
+		m.w.draft.AuthMode, m.w.draft.TokenEnv, m.w.draft.TokenFile, m.w.draft.WebURL = "server", "", "", ""
 		m.w.draft.HTTP, m.w.draft.Insecure, m.w.draft.CAFile = false, false, ""
 		return m.probe()
+	case stepAuth:
+		if chosen == "" {
+			return nil
+		}
+		m.w.draft.AuthMode = chosen
+		m.w.draft.TokenEnv, m.w.draft.TokenFile = "", ""
+		switch chosen {
+		case "token":
+			m.w.step, m.w.input = stepToken, ""
+		case "sso":
+			m.w.step, m.w.input = stepWebURL, m.w.draft.WebURL
+		default:
+			return m.probe()
+		}
+	case stepWebURL:
+		if _, err := auth.ParseSSOWebURL(text); err != nil {
+			m.w.detail = errText(err)
+			return nil
+		}
+		m.w.draft.WebURL = text
+		m.w.step, m.w.input = stepName, m.suggestName(m.w.draft.Context)
+		m.w.connected = "use :login after saving this SSO profile"
 	case stepToken:
 		switch {
 		case strings.HasPrefix(text, "/"):
@@ -400,12 +438,13 @@ func (m *Model) probe() tea.Cmd {
 				m.w.step = stepName
 				m.w.input = m.suggestName(c.Draft.Context)
 				m.w.connected = "connected, no token needed"
-				if !c.Draft.ServerAuth {
+				if c.Draft.AuthMode == "kube" {
+					m.w.connected = "connected with kubeconfig credentials"
+				} else if c.Draft.AuthMode == "token" {
 					m.w.connected = "connected with the token from " + tokenSource(c.Draft)
 				}
 			case NeedsToken:
-				m.w.step = stepToken
-				m.w.input = c.Draft.TokenEnv + c.Draft.TokenFile
+				m.chooseAuth()
 			case Untrusted:
 				m.w.step = stepTrust
 			default:
@@ -414,6 +453,11 @@ func (m *Model) probe() tea.Cmd {
 			return nil
 		}
 	})
+}
+
+func (m *Model) chooseAuth() {
+	m.w.step = stepAuth
+	m.showList([]string{"kube", "sso", "token", "server"}, "kube")
 }
 
 // suggestName turns a kube context into a free profile name: EKS ARNs and
@@ -454,16 +498,16 @@ func (m *Model) setupHints() string {
 		return "esc back"
 	}
 	switch m.w.step {
-	case stepContext, stepServer:
+	case stepContext, stepServer, stepAuth:
 		return "type to filter  ↑↓ move  enter choose  esc back"
 	case stepNamespace:
 		return "type to filter or name one  ↑↓ move  enter choose  esc back"
 	case stepTrust:
 		return "t trust it for this profile  c give a CA file  esc back"
 	case stepFailed:
-		return "enter retry  esc back"
+		return "enter retry  ctrl+a choose auth  esc back"
 	case stepName:
-		return "enter save and connect  esc back"
+		return "enter save and connect  ctrl+a choose auth  esc back"
 	}
 	return "enter check  esc back"
 }
@@ -484,7 +528,12 @@ func (m *Model) setupLines() []string {
 	if m.w.step > stepNamespace {
 		field("namespace", d.Namespace)
 	}
-	lines = append(lines, "")
+	if m.w.step > stepAuth {
+		field("auth", d.AuthMode)
+	}
+	if m.w.step != stepWebURL {
+		lines = append(lines, "")
+	}
 	warn := func() {
 		if m.w.detail != "" {
 			lines = append(lines, th.Warning.Render(m.w.detail))
@@ -495,8 +544,9 @@ func (m *Model) setupLines() []string {
 	}
 
 	switch m.w.step {
-	case stepContext, stepServer, stepNamespace:
+	case stepContext, stepServer, stepNamespace, stepAuth:
 		prompt := map[step]string{
+			stepAuth:      "authentication mode",
 			stepContext:   "kube context",
 			stepServer:    "Argo Server in " + d.Context,
 			stepNamespace: "workflow namespace",
@@ -519,8 +569,11 @@ func (m *Model) setupLines() []string {
 		rows := m.filtered()
 		for i, r := range rows {
 			row := "  " + shared.Sanitize(r)
-			if m.w.step == stepContext && r == m.w.current {
+			switch {
+			case m.w.step == stepContext && r == m.w.current:
 				row += th.Muted.Render("  (current)")
+			case m.w.step == stepAuth:
+				row += th.Dim.Render(" — " + authDescriptions[r])
 			}
 			if i == m.w.cursor {
 				row = th.SelectRow(row, m.width)
@@ -533,6 +586,10 @@ func (m *Model) setupLines() []string {
 	case stepCheck:
 		lines = append(lines, "forwarding to "+shared.Sanitize(d.Server.String())+" and checking the server…",
 			th.Dim.Render("a port-forward can take a few seconds"))
+	case stepWebURL:
+		lines = append(lines, th.Dim.Render("Argo UI address, e.g. https://workflows.example.com"))
+		input("Argo UI webURL")
+		warn()
 	case stepToken:
 		lines = append(lines, "the server wants a token")
 		warn()

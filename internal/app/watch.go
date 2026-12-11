@@ -13,6 +13,7 @@ import (
 
 const watchQueueCap = 128
 const maxWatchRetries = 5
+const watchAuthRequired = "authentication/permission required"
 
 type watchEventMsg struct {
 	genStamp
@@ -196,7 +197,7 @@ func (m *Root) handleWatchDone(msg watchDoneMsg) tea.Cmd {
 	if ae := core.AsAPIError(msg.Err); ae != nil {
 		switch ae.Kind {
 		case core.ErrUnauthenticated, core.ErrForbidden:
-			m.watchMode = "authentication/permission required"
+			m.watchMode = m.ssoAuthText(ae, watchAuthRequired)
 			return nil
 		case core.ErrRateLimited:
 			m.watchMode = "rate limited"

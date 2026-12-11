@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/ui/profiles"
@@ -70,11 +73,15 @@ func TestProbe(t *testing.T) {
 				return srv.URL, func() { forwards-- }, nil
 			}
 			d := c.draft
+			d.AuthMode = "token"
+			if c.server {
+				d.AuthMode = "server"
+			}
 			d.Context, d.Server, d.Namespace = "kind-dev", profiles.Server{Namespace: "argo", Name: "argo-server", Port: 2746}, "workflows"
 			got := connector.Probe(context.Background(), d)
-			if got.Outcome != c.want || got.Draft.HTTP != c.http || got.Draft.ServerAuth != c.server {
+			if got.Outcome != c.want || got.Draft.HTTP != c.http || (got.Draft.AuthMode == "server") != c.server {
 				t.Errorf("Probe = outcome %v http %v server auth %v (%q), want %v %v %v",
-					got.Outcome, got.Draft.HTTP, got.Draft.ServerAuth, got.Detail, c.want, c.http, c.server)
+					got.Outcome, got.Draft.HTTP, got.Draft.AuthMode == "server", got.Detail, c.want, c.http, c.server)
 			}
 			if !strings.Contains(got.Detail, c.detail) || (c.detail == "" && got.Detail != "") {
 				t.Errorf("detail = %q, want %q", got.Detail, c.detail)
@@ -97,7 +104,7 @@ func TestSave(t *testing.T) {
 	}
 	d := profiles.Draft{
 		Context: "kind-dev", Server: profiles.Server{Namespace: "argo", Name: "argo-server", Port: 2746},
-		Namespace: "workflows", ServerAuth: true, Insecure: true,
+		Namespace: "workflows", AuthMode: "server", Insecure: true,
 	}
 	items, err := connector.Save("kind", d)
 	if err != nil {
@@ -118,7 +125,55 @@ func TestSave(t *testing.T) {
 	if cfg.Target != want || cfg.Namespace != "workflows" || cfg.AuthMode != "server" || !cfg.InsecureSkipTLSVerify || !strings.HasPrefix(cfg.Server, "https://") {
 		t.Errorf("saved profile = %+v", cfg)
 	}
+	for _, mode := range []string{"kube", "sso", "token"} {
+		draft := d
+		draft.AuthMode = mode
+		if mode == "sso" {
+			draft.WebURL = "https://ui.test"
+		}
+		if mode == "token" {
+			draft.TokenEnv = "ARGO_TOKEN"
+		}
+		if _, err := connector.Save(mode, draft); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := config.Load(data, config.Options{Profile: mode})
+		if err != nil || saved.AuthMode != mode || saved.WebURL != draft.WebURL || saved.TokenEnv != draft.TokenEnv {
+			t.Fatalf("saved %s profile lost its credentials: %v", mode, err)
+		}
+	}
 	if _, err := connector.Save("dev", d); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("saving over dev = %v, want a refusal", err)
+	}
+}
+
+func TestSavedSettingsRespectCommandLineOverrides(t *testing.T) {
+	path := writeConfig(t, "profiles:\n  prod: {namespace: prod}\n  dev: {namespace: dev}\n")
+	opts := Options{ConfigPath: path, Skins: testSkins, Skin: "dracula", MascotSet: true, RedactValues: true, RefreshInterval: 30 * time.Second}
+	c, err := NewConnector(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, names, err := c.LoadSettings()
+	if err != nil || !slices.Equal(names, []string{"dev", "prod"}) {
+		t.Fatalf("profile choices = %v, %v", names, err)
+	}
+	s.Skin, s.Mascot, s.RefreshInterval, s.CurrentProfile = "nord", "floor", "7s", "prod"
+	s.NotifyVia = []config.NotifyVia{}
+	got, err := c.UpdateSettings(s)
+	if err != nil || got.CurrentProfile != "prod" || got.Skin != "dracula" || got.Mascot != config.MascotOff || !got.MascotOverridden || !got.RedactValues || got.Interval != 30*time.Second || !got.Journal || !got.Notify.Watched || len(got.Notify.Via) != 0 {
+		t.Fatalf("applied settings %+v, %v", got, err)
+	}
+	reopened, err := NewConnector(Options{ConfigPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _, err := reopened.LoadSettings()
+	if err != nil || !reflect.DeepEqual(stored, s) || c.ProfileList().Current != "prod" {
+		t.Fatalf("file settings %+v, %v", stored, err)
 	}
 }

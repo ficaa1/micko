@@ -239,7 +239,7 @@ func (m *Root) kindErrorStatus(def *kindDef, ae *core.APIError) kindlist.Status 
 // kindErrorText is the reason a failed kind collection shows. Across
 // namespaces it names the way back, as the workflow list does.
 func (m *Root) kindErrorText(def *kindDef, ae *core.APIError) string {
-	text := ae.Message
+	text := m.ssoAuthText(ae, ae.Message)
 	if ae.Kind == core.ErrNotFound && ae.Status != 0 {
 		text = "the server has no such list (HTTP 404: " + ae.Message + ")"
 	}

@@ -96,6 +96,7 @@ type GlobalKeys struct {
 	Quit      Binding
 	Help      Binding
 	Back      Binding
+	Login     Binding
 	Palette   Binding
 	Profile   Binding
 	Raw       Binding
@@ -216,6 +217,7 @@ func DefaultKeys() KeyMap {
 			Quit:      Binding{Keys: []string{"q"}, Desc: "quit"},
 			Help:      Binding{Keys: []string{"?"}, Desc: "help"},
 			Back:      Binding{Keys: []string{"esc"}, Desc: "back", Footer: true},
+			Login:     Binding{Keys: []string{"ctrl+l"}, Desc: "SSO login"},
 			Palette:   Binding{Keys: []string{":"}, Desc: "command"},
 			Profile:   Binding{Keys: []string{"P"}, Desc: "profile"},
 			Raw:       Binding{Keys: []string{"F", "ctrl+f"}, HelpKey: "F", Desc: "raw"},

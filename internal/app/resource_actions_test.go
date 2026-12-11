@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -114,7 +115,7 @@ func TestResourceActionJourneys(t *testing.T) {
 				fmt.Fprintf(w, `{"items":[%s]}`, resource("source-uid"))
 			}))
 			defer srv.Close()
-			client, err := argo.NewClient(argo.Options{Server: srv.URL, TokenFn: func() (string, error) { return "", nil }})
+			client, err := argo.NewClient(argo.Options{Server: srv.URL, TokenFn: func(context.Context) (string, error) { return "", nil }})
 			if err != nil {
 				t.Fatal(err)
 			}

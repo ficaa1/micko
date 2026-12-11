@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/diagnostics"
 )
@@ -36,7 +37,8 @@ type Client struct {
 	base *url.URL
 	// tokenFn reloads credential material per request (rotation support).
 	// Never stored, never logged.
-	tokenFn func() (string, error)
+	tokenFn         func(context.Context) (string, error)
+	invalidateToken func(string)
 	// tokenSource describes where credentials come from ("env var FOO",
 	// "token file /path") for sanitized error guidance — names only,
 	// never values.
@@ -86,7 +88,9 @@ var (
 // callback; no token field exists on this struct.
 type Options struct {
 	Server  string // full base URL including any path prefix
-	TokenFn func() (string, error)
+	TokenFn func(context.Context) (string, error)
+	// InvalidateToken discards a cached credential rejected by the server.
+	InvalidateToken func(string)
 	// TokenSource is the sanitized description used in error messages
 	// ("token file /path", "env var ARGO_TOKEN"). Empty means unknown.
 	TokenSource string
@@ -204,6 +208,7 @@ func NewClient(opts Options) (*Client, error) {
 	return &Client{
 		base:                  u,
 		tokenFn:               opts.TokenFn,
+		invalidateToken:       opts.InvalidateToken,
 		tokenSource:           opts.TokenSource,
 		caFile:                opts.CAFile,
 		insecureSkipTLSVerify: opts.InsecureSkipTLSVerify,
@@ -273,6 +278,7 @@ func (c *Client) Close() {
 // with --auth-mode=server), so no header is sent at all: an empty "Bearer "
 // value is malformed and some gateways reject it outright.
 func setAuthorization(req *http.Request, token string) {
+	token = auth.BearerToken(token)
 	if token == "" {
 		return
 	}
@@ -288,13 +294,9 @@ func (c *Client) newRequest(ctx context.Context, path string, query url.Values) 
 	target := *base
 	target.Path = strings.TrimSuffix(base.Path, "/") + path
 	target.RawQuery = query.Encode()
-	token, err := c.tokenFn()
+	token, err := c.readToken(ctx)
 	if err != nil {
-		// The error text comes from the credential source itself; sanitize
-		// and re-raise as authenticaton-preparation failure. Never embed
-		// the value — the source callback must not leak it either, but we
-		// sanitize defensively.
-		return nil, core.ErrUnauthenticatedf("reading credentials from %s: %s", c.describeTokenSource(), sanitizeLine(err.Error()))
+		return nil, err
 	}
 	req, err := http.NewRequest(http.MethodGet, target.String(), nil)
 	if err != nil {
@@ -304,6 +306,14 @@ func (c *Client) newRequest(ctx context.Context, path string, query url.Values) 
 	req.Header.Set("User-Agent", c.userAgent)
 	// No Accept header: it would hint at SSE, and the gateway ignores it.
 	return req, nil
+}
+
+func (c *Client) readToken(ctx context.Context) (string, error) {
+	token, err := c.tokenFn(ctx)
+	if err != nil {
+		return "", core.ErrUnauthenticatedf("reading credentials from %s: %s", c.describeTokenSource(), sanitizeLine(err.Error()))
+	}
+	return token, nil
 }
 
 func (c *Client) describeTokenSource() string {
@@ -324,6 +334,35 @@ func (c *Client) httpClient(ep endpoint) *http.Client {
 
 // do returns a response with an open body; the caller must close it.
 func (c *Client) do(ctx context.Context, req *http.Request, ep endpoint) (*http.Response, error) {
+	resp, err := c.send(ctx, req, ep)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.invalidateToken == nil {
+		return resp, err
+	}
+	rejected := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+	c.invalidateToken(rejected)
+	if req.Method != http.MethodGet {
+		return resp, nil
+	}
+	token, err := c.readToken(ctx)
+	if err != nil {
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	fresh := auth.BearerToken(token)
+	if fresh == "" || fresh == rejected {
+		return resp, nil
+	}
+	_ = resp.Body.Close()
+	retry := req.Clone(ctx)
+	retry.Header.Set("Authorization", "Bearer "+fresh)
+	resp, err = c.send(ctx, retry, ep)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		c.invalidateToken(fresh)
+	}
+	return resp, err
+}
+
+func (c *Client) send(ctx context.Context, req *http.Request, ep endpoint) (*http.Response, error) {
 	timer := c.startTimer(ep)
 	req = req.WithContext(timer.trace(ctx))
 	resp, err := c.httpClient(ep).Do(req)
@@ -456,6 +495,11 @@ func mapHTTPError(resp *http.Response, method, path string, body []byte, rawErr 
 	}
 	if message == "" {
 		message = fmt.Sprintf("%s %s failed", method, path)
+	}
+	if resp.Request != nil {
+		if token, ok := strings.CutPrefix(resp.Request.Header.Get("Authorization"), "Bearer "); ok && token != "" {
+			message = strings.ReplaceAll(message, token, "[REDACTED]")
+		}
 	}
 	ae := core.NewAPIError(core.KindOf(status), status, redactMessage(message))
 	if status == http.StatusTooManyRequests {

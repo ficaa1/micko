@@ -1,14 +1,13 @@
 package app
 
 import (
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/ficaa1/micko/internal/browser"
 	"github.com/ficaa1/micko/internal/ui/shared"
 	"github.com/ficaa1/micko/internal/ui/workflowlist"
 )
@@ -331,11 +330,7 @@ func (m *Root) openInBrowser() tea.Cmd {
 		}
 		return nil
 	}
-	open := m.openURL
-	if open == nil {
-		open = openInDefaultBrowser
-	}
-	if err := open(url); err != nil {
+	if err := m.openBrowser(url); err != nil {
 		m.flash = "could not open a browser; the link is on the clipboard"
 	} else {
 		m.flash = "opened " + url
@@ -343,15 +338,9 @@ func (m *Root) openInBrowser() tea.Cmd {
 	return tea.SetClipboard(url)
 }
 
-// openInDefaultBrowser passes the address as its own argument to a fixed
-// per-platform command.
-func openInDefaultBrowser(url string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", url).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	default:
-		return exec.Command("xdg-open", url).Start()
+func (m *Root) openBrowser(url string) error {
+	if m.openURL != nil {
+		return m.openURL(url)
 	}
+	return browser.Open(url)
 }

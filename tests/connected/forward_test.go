@@ -110,7 +110,7 @@ func TestReconnectMovesTheClientToTheNewPort(t *testing.T) {
 
 	client, err := argo.NewClient(argo.Options{
 		Server:        m.Endpoint(),
-		TokenFn:       func() (string, error) { return "", nil },
+		TokenFn:       func(context.Context) (string, error) { return "", nil },
 		ResolveServer: m.Endpoint,
 	})
 	if err != nil {

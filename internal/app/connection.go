@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/diagnostics"
 )
@@ -15,15 +16,21 @@ import (
 type Connection struct {
 	Reader core.Reader
 	// The profile's display values, replaced wholesale on a switch.
-	Profile     string
-	Server      string
-	Namespace   string
-	WebURL      string
+	Profile   string
+	Server    string
+	Namespace string
+	WebURL    string
+	SSO       *auth.SSO
+	// EnableSSO switches a non-SSO connection to SSO after a token is saved and
+	// updates the profile on disk. Nil when the connection already uses SSO.
+	EnableSSO   func() error
 	PipeCommand string
 	// Skin is the profile's resolved palette; empty keeps the current one.
 	Skin string
 	// Redact starts every workflow with its values hidden.
 	Redact bool
+	// Profile-level settings take precedence when global settings change.
+	ProfileSkin, ProfileRedact bool
 	// Namespaces are the profile's namespaces, offered by the n picker.
 	Namespaces []string
 	Interval   time.Duration

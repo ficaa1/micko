@@ -9,11 +9,11 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/ficaa1/micko/internal/argo"
-	"github.com/ficaa1/micko/internal/buildinfo"
 	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/kube"
@@ -44,10 +44,8 @@ func (c *Connector) Namespaces(ctx context.Context, kubeContext string) ([]strin
 }
 
 // Probe forwards to the draft's server and lists one workflow, first over
-// HTTPS and then, if the server speaks plain HTTP, over HTTP. A draft with no
-// token source is tried without one, which is how server auth mode is found.
+// HTTPS and then, if the server speaks plain HTTP, over HTTP.
 func (c *Connector) Probe(ctx context.Context, d profiles.Draft) profiles.Check {
-	d.ServerAuth = d.TokenEnv == "" && d.TokenFile == ""
 	if d.TokenEnv != "" && os.Getenv(d.TokenEnv) == "" {
 		return profiles.Check{Outcome: profiles.NeedsToken, Draft: d, Detail: "$" + d.TokenEnv + " is not set in micko's environment"}
 	}
@@ -75,7 +73,9 @@ func (c *Connector) Probe(ctx context.Context, d profiles.Draft) profiles.Check 
 		return profiles.Check{Outcome: profiles.Reachable, Draft: d}
 	case apiErr != nil && apiErr.Kind == core.ErrUnauthenticated:
 		detail := ""
-		if !d.ServerAuth {
+		if d.AuthMode == "kube" {
+			detail = apiErr.Message
+		} else if d.AuthMode == "token" {
 			detail = "the server rejected the token from " + tokenFrom(d)
 		}
 		return profiles.Check{Outcome: profiles.NeedsToken, Draft: d, Detail: detail}
@@ -103,43 +103,121 @@ func (c *Connector) Save(name string, d profiles.Draft) ([]profiles.Item, error)
 	if err := config.AddProfile(c.path, name, draftProfile(d)); err != nil {
 		return nil, err
 	}
+	items, _, err := c.reloadProfiles()
+	return items, err
+}
+
+// LoadProfile reads one named profile from the config file as it is now, so
+// a save built on it keeps changes made to the file outside micko.
+func (c *Connector) LoadProfile(name string) (config.Profile, error) {
+	if c.path == "" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return config.LoadProfile(c.data, name)
+	}
 	data, err := os.ReadFile(c.path)
 	if err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
+		return config.Profile{}, fmt.Errorf("read config: %w", err)
+	}
+	return config.LoadProfile(data, name)
+}
+
+func (c *Connector) SaveProfile(oldName, newName string, p config.Profile) ([]profiles.Item, string, error) {
+	if s := strings.TrimSpace(p.Skin); s != "" {
+		if err := config.CheckSkin("skin", s, c.opts.Skins); err != nil {
+			return nil, "", err
+		}
+	}
+	if err := config.SaveProfile(c.path, oldName, newName, p); err != nil {
+		return nil, "", err
+	}
+	return c.reloadProfiles()
+}
+
+func (c *Connector) DeleteProfile(name string) ([]profiles.Item, string, error) {
+	if err := config.DeleteProfile(c.path, name); err != nil {
+		return nil, "", err
+	}
+	return c.reloadProfiles()
+}
+
+func (c *Connector) SetDefaultProfile(name string) (string, error) {
+	if err := config.SetCurrentProfile(c.path, name); err != nil {
+		return "", err
+	}
+	_, current, err := c.reloadProfiles()
+	return current, err
+}
+
+func (c *Connector) LoadSettings() (config.GlobalSettings, []string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, err := config.LoadGlobalSettings(c.data)
+	var names []string
+	for _, it := range c.items {
+		names = append(names, it.Name)
+	}
+	return s, names, err
+}
+
+func (c *Connector) UpdateSettings(s config.GlobalSettings) (profiles.SettingsSnapshot, error) {
+	if err := config.UpdateGlobalSettings(c.path, s, c.opts.Skins); err != nil {
+		return profiles.SettingsSnapshot{}, err
+	}
+	if _, _, err := c.reloadProfiles(); err != nil {
+		return profiles.SettingsSnapshot{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var f config.File
+	if err := yaml.Unmarshal(c.data, &f); err != nil {
+		return profiles.SettingsSnapshot{}, err
+	}
+	interval := c.opts.RefreshInterval
+	if interval == 0 {
+		interval = config.DefaultRefreshInterval
+		if f.RefreshIntervalRaw != "" {
+			var err error
+			interval, err = time.ParseDuration(f.RefreshIntervalRaw)
+			if err != nil {
+				return profiles.SettingsSnapshot{}, err
+			}
+		}
+	}
+	return profiles.SettingsSnapshot{CurrentProfile: f.CurrentProfile, Interval: interval,
+		Skin: c.Skin(), Mascot: c.Mascot(), MascotOverridden: c.opts.MascotSet || c.opts.Mascot != config.MascotOff,
+		Notify: c.Notify(), Journal: c.JournalEnabled(),
+		RedactValues: c.opts.RedactValues || f.RedactValues}, nil
+}
+
+// Skins lists the palette names available to profile editors.
+func (c *Connector) Skins() []string {
+	return append([]string(nil), c.opts.Skins...)
+}
+
+func (c *Connector) reloadProfiles() ([]profiles.Item, string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, err := os.ReadFile(c.path)
+	if err != nil {
+		return nil, "", fmt.Errorf("read config: %w", err)
 	}
 	summaries, current, err := config.ListProfiles(data)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	items := make([]profiles.Item, len(summaries))
 	for i, s := range summaries {
 		items[i] = profiles.Item{Name: s.Name, Server: s.Server, Namespace: s.Namespace}
 	}
-	c.mu.Lock()
 	c.data, c.items, c.current, c.listErr = data, items, current, ""
-	c.mu.Unlock()
-	return items, nil
+	return items, current, nil
 }
 
 func (c *Connector) listOne(ctx context.Context, cfg config.Config, endpoint string) error {
-	tokenFn := func() (string, error) { return "", nil }
-	switch {
-	case cfg.TokenFile != "":
-		tokenFn = func() (string, error) {
-			b, err := os.ReadFile(cfg.TokenFile)
-			return strings.TrimSpace(string(b)), err
-		}
-	case cfg.TokenEnv != "":
-		tokenFn = func() (string, error) { return os.Getenv(cfg.TokenEnv), nil }
-	}
-	client, err := argo.NewClient(argo.Options{
-		Server:                forwardEndpoint(cfg.Server, endpoint),
-		TokenFn:               tokenFn,
-		TokenSource:           "configured credential source",
-		CAFile:                cfg.CAFile,
-		InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
-		UserAgent:             buildinfo.UserAgent(),
-	})
+	opts := c.clientOptions(cfg)
+	opts.Server = forwardEndpoint(cfg.Server, endpoint)
+	client, err := argo.NewClient(opts)
 	if err != nil {
 		return err
 	}
@@ -170,6 +248,8 @@ func draftProfile(d profiles.Draft) config.Profile {
 	}
 	p := config.Profile{
 		KubeContext:           d.Context,
+		AuthMode:              d.AuthMode,
+		WebURL:                d.WebURL,
 		Service:               d.Server.Name,
 		RemotePort:            d.Server.Port,
 		Server:                (&url.URL{Scheme: scheme, Host: "127.0.0.1:" + strconv.Itoa(d.Server.Port)}).String(),
@@ -181,9 +261,6 @@ func draftProfile(d profiles.Draft) config.Profile {
 	}
 	if d.Server.Namespace != d.Namespace {
 		p.ServiceNamespace = d.Server.Namespace
-	}
-	if d.ServerAuth {
-		p.AuthMode = "server"
 	}
 	return p
 }

@@ -52,11 +52,16 @@ Nix: Linux x86_64/ARM64 and macOS ARM64; Intel macOS is not supported.
 
 Run `micko`. With no profiles it opens setup: pick a kube context, the Argo
 Server found in it and a namespace, and micko forwards to the server and
-checks it. If it wants a token, name the environment variable or file that
-holds it; if its certificate is self-signed, `t` trusts it or `c` takes a CA
+checks it. If it needs credentials, choose a token source, kubeconfig or
+browser SSO. For a self-signed certificate, `t` trusts it or `c` takes a CA
 file. Name the profile, and `enter` saves it to `~/.config/micko/config.yaml`
-and connects. Setup needs `kubectl` on your PATH. `P` switches profile, and
-`+ new profile` there adds another. Press `?` for help.
+and connects. Setup needs `kubectl` on your PATH.
+
+Press `P` to manage profiles. Use `/` to filter, `e` to edit or rename, `d` to
+set or clear the startup default, and `x` then `y` to delete. Choose
+`+ new profile` to run setup again. Press `g` in the picker or run `:settings`
+(alias `:config`) to edit global settings. Cosmetic changes (`skin`, `mascot`,
+`redactValues`) apply and save immediately; other changes save on `esc`.
 
 To write profiles by hand:
 
@@ -90,19 +95,37 @@ profiles:
 ```
 
 ```sh
-export ARGO_TOKEN=$(argo auth token | sed 's/^Bearer //')  # micko adds "Bearer "
+export ARGO_TOKEN="$(argo auth token)"
 micko --profile prod
 ```
-
-`tokenEnv` names an environment variable; `tokenFile` names a file. micko
-reads the token from it on every request and never logs or shows it. If your
-Argo Server runs with `--auth-mode=server` it needs no token: use
-`authMode: server` and omit both token sources. Plain `http` is only allowed
-to loopback addresses.
 
 Run `micko --demo` to browse synthetic workflows offline in read-only mode.
 The same demo runs in a browser at
 <https://www.filipbiljic.com/micko/demo/>.
+
+## Login modes
+
+Each profile has an `authMode` that tells micko how to sign in to Argo. Pick
+the one that matches how your Argo Server is set up.
+
+| Mode | Use it when | What you set |
+| --- | --- | --- |
+| `token` (default) | You have an Argo token | `tokenEnv` (an environment variable) or `tokenFile` (a file path) |
+| `server` | Argo doesn't ask for a login | Nothing |
+| `kube` | Argo accepts your Kubernetes login | Nothing; micko uses your kubeconfig, and refreshes the login when it expires |
+| `sso` | You sign in to Argo in a browser | `webURL`, the address you open Argo at in your browser (not needed if `server` is already that HTTPS address) |
+
+Setup asks which mode to use when Argo needs a login. To change it later,
+press `P`, pick the profile and press `e`.
+
+**Signing in with SSO:**
+
+1. Run `micko login prod`, or press `Ctrl+L` in micko.
+2. Sign in to Argo in the browser that opens.
+3. On the page Argo shows next, click **Copy to clipboard**.
+4. Paste into micko and press `enter`.
+
+micko remembers the login. When it expires, press `Ctrl+L` and sign in again.
 
 ## Compatibility
 

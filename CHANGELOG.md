@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Browser SSO login. Run `micko login PROFILE`, or press `Ctrl+L` (or type
+  `:login`) in micko, sign in, then paste what Argo's **Copy to clipboard**
+  button gives you. micko remembers the login until it expires.
+- `authMode: kube` uses your kubeconfig login, including exec plugins, and
+  refreshes it when it expires.
+- Profiles can be edited, renamed, set as the startup default and deleted
+  from the picker (`P`, then `e`, `d` or `x`). `g` in the picker or
+  `:settings` edits global settings.
+
 ## 0.9.3
 
 - Pod and workflow logs you have opened before show saved lines immediately

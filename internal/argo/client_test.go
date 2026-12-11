@@ -11,7 +11,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,7 +36,7 @@ func TestNewClientRefusesUnsafeURLs(t *testing.T) {
 		{"", true},
 	}
 	for _, c := range cases {
-		_, err := NewClient(Options{Server: c.server, TokenFn: func() (string, error) { return "t", nil }})
+		_, err := NewClient(Options{Server: c.server, TokenFn: func(context.Context) (string, error) { return "t", nil }})
 		if (err != nil) != c.wantErr {
 			t.Errorf("NewClient(%q) err = %v, want error %v", c.server, err, c.wantErr)
 		}
@@ -101,7 +103,7 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 			wantAuth: "Bearer " + testToken, wantUA: "micko/9.9.9",
 		},
 		{
-			name: "pod logs", token: testToken, userAgent: "micko/9.9.9",
+			name: "pod logs", token: " bEaReR  " + testToken + " ", userAgent: "micko/9.9.9",
 			call: func(c *Client) error {
 				return c.StreamLogs(context.Background(), core.LogRequest{Ref: ref, PodName: "wf-pod-1", Container: "wait"},
 					func(core.LogRecord) error { return nil })
@@ -123,7 +125,7 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 			wantAuth: "Bearer " + testToken, wantUA: "micko/9.9.9",
 		},
 		{
-			name: "action", token: testToken, userAgent: "micko/9.9.9",
+			name: "action", token: "  Bearer " + testToken + "\n", userAgent: "micko/9.9.9",
 			call: func(c *Client) error {
 				_, err := c.Execute(context.Background(), core.ActionRequest{Action: core.ActionResume, Ref: ref, Confirmation: core.Confirmation{Confirmed: true}})
 				return err
@@ -145,7 +147,7 @@ func TestRequestsCarryTheBasePathAndCredentials(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			cl := newClientWith(t, Options{
 				Server:    srv.URL + "/argo",
-				TokenFn:   func() (string, error) { return c.token, nil },
+				TokenFn:   func(context.Context) (string, error) { return c.token, nil },
 				UserAgent: c.userAgent,
 				Now:       func() time.Time { return now },
 			})
@@ -412,10 +414,77 @@ func TestAFailingCredentialSourceSendsNothing(t *testing.T) {
 			srv := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Error("a request was sent without credentials") })
 			cl := newClientWith(t, Options{
 				Server:      srv.URL,
-				TokenFn:     func() (string, error) { return "", errors.New("token file unreadable") },
+				TokenFn:     func(context.Context) (string, error) { return "", errors.New("token file unreadable") },
 				TokenSource: "token file /etc/argo/token",
 			})
 			wantAPIError(t, c.call(cl), core.ErrUnauthenticated, "reading credentials from token file /etc/argo/token: token file unreadable")
+		})
+	}
+}
+
+// A rejected credential can cause at most one read retry and no write retry.
+func TestUnauthorizedCredentialRetryLimits(t *testing.T) {
+	const oldToken, newToken = "old-credential", "new-credential"
+	for _, tc := range []struct {
+		name        string
+		method      string
+		refresh     string
+		refreshErr  error
+		wantReads   int
+		wantTokens  []string
+		wantRejects []string
+		wantMessage string
+	}{
+		{"same normalized token", http.MethodGet, " bEaReR " + oldToken + " ", nil, 2, []string{oldToken}, []string{oldToken}, "credential rejected"},
+		{"missing token", http.MethodGet, "Bearer", nil, 2, []string{oldToken}, []string{oldToken}, "credential rejected"},
+		{"refresh error", http.MethodGet, "", errors.New("sign in again"), 2, []string{oldToken}, []string{oldToken}, "sign in again"},
+		{"retry rejected", http.MethodGet, " bearer " + newToken, nil, 2, []string{oldToken, newToken}, []string{oldToken, newToken}, "credential rejected"},
+		{"mutation rejected", http.MethodPut, newToken, nil, 1, []string{oldToken}, []string{oldToken}, "credential rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				i := int(requests.Add(1)) - 1
+				if i >= len(tc.wantTokens) {
+					t.Error("unexpected request")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if r.Method != tc.method || r.Header.Get("Authorization") != "Bearer "+tc.wantTokens[i] {
+					t.Error("request used the wrong method or credential")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"message":"credential rejected"}`)
+			})
+			var reads int
+			var rejected []string
+			cl := newClientWith(t, Options{
+				Server: srv.URL,
+				TokenFn: func(context.Context) (string, error) {
+					reads++
+					if reads == 1 {
+						return oldToken, nil
+					}
+					if len(rejected) == 0 || rejected[0] != oldToken {
+						t.Error("credential refreshed before the rejected token was invalidated")
+					}
+					return tc.refresh, tc.refreshErr
+				},
+				InvalidateToken: func(token string) { rejected = append(rejected, token) },
+			})
+			var err error
+			if tc.method == http.MethodGet {
+				_, err = cl.List(t.Context(), core.Query{Namespace: "ns"})
+			} else {
+				_, err = cl.Execute(t.Context(), core.ActionRequest{
+					Action: core.ActionResume, Ref: core.Ref{Namespace: "ns", Name: "wf"}, Confirmation: core.Confirmation{Confirmed: true},
+				})
+			}
+			wantAPIError(t, err, core.ErrUnauthenticated, tc.wantMessage)
+			if reads != tc.wantReads || int(requests.Load()) != len(tc.wantTokens) || !slices.Equal(rejected, tc.wantRejects) {
+				t.Fatalf("read credentials %d times, sent %d requests, invalidated %d tokens", reads, requests.Load(), len(rejected))
+			}
 		})
 	}
 }

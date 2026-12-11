@@ -3,6 +3,8 @@ package session
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ficaa1/micko/internal/core"
@@ -232,6 +235,134 @@ func TestForwardEndpointKeepsTheSchemeAndPath(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := forwardEndpoint(c.configured, c.announced); got != c.want {
 				t.Errorf("forwardEndpoint(%q, %q) = %q, want %q", c.configured, c.announced, got, c.want)
+			}
+		})
+	}
+}
+
+func TestKube401RefreshesTheSameList(t *testing.T) {
+	var lists, reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/workflows/") {
+			fmt.Fprintln(w, `{"managedNamespace":"ns"}`)
+			return
+		}
+		lists.Add(1)
+		switch r.Header.Get("Authorization") {
+		case "Bearer rejected-key":
+			http.Error(w, `{"message":"invalid credential rejected-key"}`, http.StatusUnauthorized)
+		case "Bearer fresh-key":
+			fmt.Fprintln(w, `{"items":[]}`)
+		default:
+			http.Error(w, "unexpected credential", http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	path := writeConfig(t, "profiles:\n  dev:\n    server: "+srv.URL+"\n    namespace: ns\n    authMode: kube\n    kubeContext: chosen\n")
+	c, err := NewConnector(Options{ConfigPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.kubectl = func(_ context.Context, args ...string) ([]byte, error) {
+		if !strings.Contains(strings.Join(args, " "), "--context chosen") {
+			return nil, errors.New("wrong context")
+		}
+		token := "rejected-key"
+		if reads.Add(1) > 1 {
+			token = "fresh-key"
+		}
+		return []byte(fmt.Sprintf(`{"users":[{"user":{"token":%q}}]}`, token)), nil
+	}
+	conn, err := c.Connect(t.Context(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	if _, _, err := conn.Reader.(core.NamespaceLister).ListNamespaces(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Reader.List(t.Context(), core.Query{Namespace: "ns"}); err != nil {
+		t.Fatal("the first list did not recover from a rejected credential")
+	}
+	if reads.Load() != 2 || lists.Load() != 2 {
+		t.Fatalf("one list call used %d credentials and sent %d requests", reads.Load(), lists.Load())
+	}
+}
+
+func TestSSORotationOnLiveConnection(t *testing.T) {
+	for _, mode := range []string{"sso", "token"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			headers := make(chan string, 2)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/api/v1/workflows/") {
+					headers <- r.Header.Get("Authorization")
+				}
+				fmt.Fprintln(w, `{"items":[]}`)
+			}))
+			t.Cleanup(srv.Close)
+			authConfig := "authMode: " + mode
+			if mode == "token" {
+				t.Setenv("UI_TOKEN", "old-token")
+				authConfig += "\n    tokenEnv: UI_TOKEN"
+			}
+			path := writeConfig(t, "currentProfile: ui\nprofiles:\n  ui:\n    server: "+srv.URL+"\n    namespace: ns\n    webURL: https://ui.test\n    "+authConfig+"\n")
+			c, err := NewConnector(Options{ConfigPath: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := c.Connect(t.Context(), "ui")
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := core.Query{Namespace: "ns"}
+			_, err = conn.Reader.List(t.Context(), q)
+			if conn.SSO == nil {
+				t.Fatal("profile has no login URL")
+			}
+			if mode == "token" {
+				if err != nil || conn.EnableSSO == nil || <-headers != "Bearer old-token" {
+					t.Fatalf("initial token authentication failed: %v", err)
+				}
+			} else {
+				var refusal *core.APIError
+				if !errors.As(err, &refusal) || refusal.Kind != core.ErrUnauthenticated || !strings.Contains(refusal.Message, ":login") || len(headers) != 0 {
+					t.Fatal("missing cache should prompt for login before sending a request")
+				}
+			}
+			for i, token := range []string{"v2:first", "v2:second"} {
+				if _, err := conn.SSO.Save(token); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 && mode == "token" {
+					edited, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					edited = append(edited, "    pipeCommand: lnav\n"...)
+					if err := os.WriteFile(path, edited, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := conn.EnableSSO(); err != nil {
+						t.Fatal(err)
+					}
+					reopened, err := NewConnector(Options{ConfigPath: path})
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, connector := range []*Connector{c, reopened} {
+						p, err := connector.LoadProfile("ui")
+						if err != nil || p.AuthMode != "sso" || p.TokenEnv != "" || p.TokenFile != "" || p.WebURL != "https://ui.test" || p.PipeCommand != "lnav" {
+							t.Fatalf("upgraded profile = %+v, %v", p, err)
+						}
+					}
+				}
+				if _, err := conn.Reader.List(t.Context(), q); err != nil {
+					t.Fatal(err)
+				}
+				if got := <-headers; got != "Bearer "+token {
+					t.Fatal("request did not pick up the current cached credential")
+				}
 			}
 		})
 	}

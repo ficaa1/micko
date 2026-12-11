@@ -62,6 +62,8 @@ func listKinds() []listKind {
 // builtinCommands are the commands that are not a resource kind.
 func builtinCommands() []command {
 	return []command{
+		{Command: palette.Command{Name: "settings", Aliases: []string{"config"}, Desc: "edit global micko settings"}, run: func(m *Root, _ string) tea.Cmd { return m.openSettings() }},
+		{Command: palette.Command{Name: "login", Desc: "sign in to this profile with SSO"}, run: func(m *Root, _ string) tea.Cmd { return m.startLogin() }},
 		{Command: palette.Command{Name: "actions", Desc: "actions for the selected workflow, template or cron"}, run: func(m *Root, _ string) tea.Cmd {
 			switch m.route {
 			case RouteList:

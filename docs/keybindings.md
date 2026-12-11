@@ -14,8 +14,10 @@ Press `?` in micko for the same list on screen. Keys are case-sensitive:
 | Events | `s` warnings first, `/` filter, `y` copy, `r` restart the stream |
 | Logs | `f` follow, `G` newest, `space` pause, `c` container, `/` search, `n`/`N` matches, `&` only matching, `w` wrap, `L` labels, `ctrl+t` show/hide server timestamps, `\|` pipe |
 | Actions | `↑`/`↓` or `j`/`k` choose, `enter` select/confirm, `esc`/`c` cancel; quick-keys: `r` resume, `z` suspend, `R` retry, `b` resubmit, `s` stop, `t` terminate, `d` delete |
-| Profile picker | type to filter, `enter` connect, `+ new profile` row opens setup; in setup `enter` choose, `esc` back a step, `t` trust a self-signed certificate, `c` give a CA file |
-| Anywhere | `:` palette, `P` profile, `F`/`ctrl+f` full screen, `y` copy, `o` open in Argo UI, `?` help (`j`/`k` scroll it), `esc` back, `q` quit outside text entry, `ctrl+c` quit |
+| Profile picker | `/` filter, `enter` finish filtering, `e` edit or rename, `d` toggle default, `x` delete with confirmation, `g` global settings, `enter` connect, `+ new profile` open setup |
+| Profile and settings editors | Arrows or `j`/`k` move, `enter` edit or cycle, cosmetic settings apply & save live, `esc` save & back (second `esc` discards on error) |
+| Profile setup | `enter` choose, `esc` back a step, `t` trust a self-signed certificate, `c` give a CA file |
+| Anywhere | `:` palette, `P` profile, `ctrl+l` sign in with SSO, `F`/`ctrl+f` full screen, `y` copy, `o` open in Argo UI, `?` help (`j`/`k` scroll it), `esc` back, `q` quit outside text entry, `ctrl+c` quit |
 
 ## Palette commands
 
@@ -35,6 +37,8 @@ picker. `ctrl+p`/`ctrl+n` step through earlier commands.
 | `ns [namespace]` | Switch namespace; with no name, open the namespace picker |
 | `all` | Toggle the all-namespaces view |
 | `profile [name]`, `ctx [name]` | Switch profile; with no name, open the profile picker |
+| `settings`, `config` | Edit global micko settings |
+| `login` | Sign in to the active profile with SSO |
 | `mascot` | Move Mićko: perch, floor, off |
 | `help` | Show every key |
 | `quit`, `q` | Quit |

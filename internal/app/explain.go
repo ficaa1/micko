@@ -86,6 +86,7 @@ func (m *Root) handleExplainLog(msg explainLogMsg) tea.Cmd {
 	errText, gone := "", false
 	if msg.Err != nil {
 		errText, gone = explainLogError(msg.Err)
+		errText = m.ssoAuthText(msg.Err, errText)
 	}
 	m.detailView.SetExplainLog(msg.RequestID, msg.Lines, errText, gone)
 	return m.syncExplainLog()
