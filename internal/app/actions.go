@@ -315,7 +315,7 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 	msg.Result.Outcome = settledOutcome(msg.Result.Outcome, msg.Err)
 	m.actionView.SetOutcome(msg.Result)
 	if msg.Resource {
-		m.actionView.SetReason(errText(msg.Err))
+		m.actionView.SetReason(m.ssoAuthText(msg.Err, errText(msg.Err)))
 	}
 	// A finished action closes its pane and reports in the footer of the route
 	// behind it. UNKNOWN stays on screen: the reader must see it.
@@ -323,7 +323,7 @@ func (m *Root) handleActionResult(msg actionResultMsg) tea.Cmd {
 		m.flash = warning
 		return nil
 	}
-	m.flash = joinFlash(m.actionView.OutcomeLine(), warning)
+	m.flash = joinFlash(m.ssoAuthText(msg.Err, m.actionView.OutcomeLine()), warning)
 	m.actionView.Close()
 	// A deleted workflow has no detail left, so evict it and return to the list.
 	if msg.Result.Action == core.ActionDelete {
@@ -419,7 +419,7 @@ func (m *Root) handleBulkStep(msg bulkStepMsg) tea.Cmd {
 	result := msg.Result
 	result.Outcome = settledOutcome(result.Outcome, msg.Err)
 	m.logCache.evictRetryResult(result)
-	run.items = append(run.items, actions.BulkItem{Result: result, Reason: errText(msg.Err)})
+	run.items = append(run.items, actions.BulkItem{Result: result, Reason: m.ssoAuthText(msg.Err, errText(msg.Err))})
 	run.next++
 	if m.actionView != nil {
 		m.actionView.SetBulkProgress(run.next)

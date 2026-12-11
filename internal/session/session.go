@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ficaa1/micko/internal/app"
 	"github.com/ficaa1/micko/internal/argo"
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/buildinfo"
 	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/diagnostics"
@@ -49,9 +51,9 @@ type Options struct {
 	Debug                 bool
 	// Skin is the --skin flag, which outranks every skin in the file.
 	Skin string
-	// Mascot is the --mascot flag. It can only put the mascot somewhere;
-	// left off, the file's mascot key decides.
-	Mascot config.Mascot
+	// MascotSet distinguishes an explicit --mascot=false from an omitted flag.
+	Mascot    config.Mascot
+	MascotSet bool
 	// Skins is the set of valid skin names. Every skin the file names is
 	// checked against it when the file is read.
 	Skins []string
@@ -165,7 +167,7 @@ func (c *Connector) Skin() string {
 // Mascot reports where the mascot sits: the --mascot flag, else the config
 // file's top-level mascot key.
 func (c *Connector) Mascot() config.Mascot {
-	if c.opts.Mascot != config.MascotOff {
+	if c.opts.MascotSet || c.opts.Mascot != config.MascotOff {
 		return c.opts.Mascot
 	}
 	return config.FileMascot(c.data)
@@ -222,19 +224,6 @@ func (c *Connector) Connect(ctx context.Context, profile string) (*app.Connectio
 		return nil, err
 	}
 
-	// The token is read per request rather than captured here, so a rotated
-	// token is picked up without a reconnection.
-	tokenFn := func() (string, error) {
-		if cfg.AuthMode == "server" {
-			return "", nil
-		}
-		if cfg.TokenFile != "" {
-			b, err := os.ReadFile(cfg.TokenFile)
-			return strings.TrimSuffix(string(b), "\n"), err
-		}
-		return os.Getenv(cfg.TokenEnv), nil
-	}
-
 	serverURL := cfg.Server
 	var forwarder *portforward.Manager
 	var states chan app.ConnectionStateMsg
@@ -250,16 +239,45 @@ func (c *Connector) Connect(ctx context.Context, profile string) (*app.Connectio
 		resolveServer = func() string { return forwardEndpoint(cfg.Server, forwarder.Endpoint()) }
 	}
 
-	client, err := argo.NewClient(argo.Options{
-		Server:                serverURL,
-		TokenFn:               tokenFn,
-		TokenSource:           "configured credential source",
-		CAFile:                cfg.CAFile,
-		InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
-		ResolveServer:         resolveServer,
-		UserAgent:             buildinfo.UserAgent(),
-		Diagnostics:           c.sink,
-	})
+	opts := c.clientOptions(cfg)
+	sso := cfg.SSO
+	var enableSSO func() error
+	if sso == nil && cfg.ProfileName != "" {
+		if candidate, err := auth.NewSSO(cfg.ProfileName, cfg.WebURL, cfg.Server); err == nil {
+			sso = candidate
+			var useSSO atomic.Bool
+			baseTokenFn := opts.TokenFn
+			baseInvalidate := opts.InvalidateToken
+			opts.TokenFn = func(ctx context.Context) (string, error) {
+				if useSSO.Load() {
+					return candidate.Token()
+				}
+				return baseTokenFn(ctx)
+			}
+			if baseInvalidate != nil {
+				opts.InvalidateToken = func(rejected string) {
+					if !useSSO.Load() {
+						baseInvalidate(rejected)
+					}
+				}
+			}
+			profName := cfg.ProfileName
+			enableSSO = func() error {
+				useSSO.Store(true)
+				p, err := c.LoadProfile(profName)
+				if err != nil {
+					return err
+				}
+				p.AuthMode = "sso"
+				p.TokenEnv, p.TokenFile = "", ""
+				_, _, err = c.SaveProfile(profName, profName, p)
+				return err
+			}
+		}
+	}
+	opts.Server, opts.ResolveServer = serverURL, resolveServer
+	opts.Diagnostics = c.sink
+	client, err := argo.NewClient(opts)
 	if err != nil {
 		if forwarder != nil {
 			forwarder.Close()
@@ -277,9 +295,12 @@ func (c *Connector) Connect(ctx context.Context, profile string) (*app.Connectio
 		Server:      cfg.Server,
 		Namespace:   cfg.Namespace,
 		WebURL:      cfg.WebURL,
+		SSO:         sso,
+		EnableSSO:   enableSSO,
 		PipeCommand: cfg.PipeCommand,
 		Skin:        cfg.Skin,
 		Redact:      cfg.RedactValues,
+		ProfileSkin: cfg.ProfileSkin, ProfileRedact: cfg.ProfileRedact,
 		Namespaces:  cfg.Namespaces,
 		Interval:    cfg.RefreshInterval,
 		States:      states,
@@ -295,6 +316,34 @@ func (c *Connector) Connect(ctx context.Context, profile string) (*app.Connectio
 	c.live = conn
 	c.mu.Unlock()
 	return conn, nil
+}
+
+func (c *Connector) clientOptions(cfg config.Config) argo.Options {
+	opts := argo.Options{
+		Server:                cfg.Server,
+		CAFile:                cfg.CAFile,
+		InsecureSkipTLSVerify: cfg.InsecureSkipTLSVerify,
+		UserAgent:             buildinfo.UserAgent(),
+		TokenSource:           cfg.AuthMode,
+	}
+	switch cfg.AuthMode {
+	case "kube":
+		provider := kube.NewCredentials(c.kubectl, cfg.Target.Context)
+		opts.TokenFn, opts.InvalidateToken = provider.Token, provider.Invalidate
+	case "sso":
+		opts.TokenFn = func(context.Context) (string, error) { return cfg.SSO.Token() }
+	case "token":
+		opts.TokenFn = func(context.Context) (string, error) {
+			if cfg.TokenFile != "" {
+				b, err := os.ReadFile(cfg.TokenFile)
+				return string(b), err
+			}
+			return os.Getenv(cfg.TokenEnv), nil
+		}
+	case "server":
+		opts.TokenFn = func(context.Context) (string, error) { return "", nil }
+	}
+	return opts
 }
 
 // startForward owns the kubectl port-forward for one profile and returns the

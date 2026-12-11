@@ -56,9 +56,9 @@ func (c *Client) Execute(ctx context.Context, req core.ActionRequest) (core.Acti
 	target := *base
 	target.Path = strings.TrimRight(base.Path, "/") + path
 	target.RawQuery = ""
-	token, err := c.tokenFn()
+	token, err := c.readToken(ctx)
 	if err != nil {
-		return result, core.ErrUnauthenticatedf("reading credentials from %s: %s", c.describeTokenSource(), sanitizeLine(err.Error()))
+		return result, err
 	}
 	var reqBody io.Reader
 	if body != nil {

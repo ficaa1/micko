@@ -6,8 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/core"
+	"github.com/ficaa1/micko/internal/journal"
 	"github.com/ficaa1/micko/internal/ui/profiles"
+	"github.com/ficaa1/micko/internal/ui/shared"
 	"github.com/ficaa1/micko/internal/ui/workflowlist"
 )
 
@@ -39,8 +42,11 @@ type profileConnectedMsg struct {
 // picker's new-profile wizard.
 func (m *Root) SetConnector(c Connector) {
 	m.connector = c
-	if s, ok := c.(profiles.Setup); ok && m.profView != nil {
-		m.profView.SetSetup(s)
+	if m.profView != nil {
+		setup, _ := c.(profiles.Setup)
+		editor, _ := c.(profiles.Editor)
+		m.profView.SetSetup(setup)
+		m.profView.SetEditor(editor)
 	}
 }
 
@@ -51,6 +57,7 @@ func (m *Root) SetProfiles(l ProfileList) {
 	if m.profView == nil {
 		return
 	}
+	m.profView.SetDefault(l.Current)
 	m.profView.SetItems(l.Items, l.ConfigPath)
 	if l.Err != "" {
 		m.profView.SetError(l.Err)
@@ -84,6 +91,7 @@ func (m *Root) Adopt(c *Connection) {
 	if c == nil {
 		return
 	}
+	m.loginInput = nil
 	m.conn = c
 	m.deps.reader = c.Reader
 	m.dropWatches()
@@ -148,19 +156,7 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 	if name == "" || m.connector == nil {
 		return nil
 	}
-	// Everything in flight belongs to the old server; the generation bump drops
-	// late replies.
-	m.cancelAll()
-	m.connGen++
-	m.selGen++
-	old := m.conn
-	m.conn = nil
-	m.deps.reader = nil
-	m.deps.watcher, m.deps.actioner, m.deps.nsLister, m.deps.eventWatcher = nil, nil, nil, nil
-	m.deps.cronLister = nil
-	m.deps.templateLister, m.deps.clusterTemplateLister = nil, nil
-	m.deps.archive = nil
-	m.resetRoutes()
+	old := m.disconnect()
 	if m.profView != nil {
 		m.profView.SetConnecting(name)
 	}
@@ -183,6 +179,120 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 		}
 		return profileConnectedMsg{Conn: gen, Profile: name, Connection: c, Err: err}
 	}
+}
+
+func (m *Root) disconnect() *Connection {
+	// Everything in flight belongs to the old server; the generation bump drops
+	// late replies.
+	m.cancelAll()
+	m.connGen++
+	m.selGen++
+	old := m.conn
+	m.conn = nil
+	m.loginInput = nil
+	m.deps.reader = nil
+	m.deps.watcher, m.deps.actioner, m.deps.nsLister, m.deps.eventWatcher = nil, nil, nil, nil
+	m.deps.cronLister = nil
+	m.deps.templateLister, m.deps.clusterTemplateLister = nil, nil
+	m.deps.archive = nil
+	m.profileCurrent, m.actionOpts.Profile, m.actionOpts.Server = "", "", ""
+	m.connectionReady, m.connectionTarget = false, ""
+	m.webURL, m.pipeCommand, m.deps.namespace = "", "", ""
+	m.nsSeed, m.nsDiscovered = nil, nil
+	m.deps.allNamespaces = false
+	m.dropWatches()
+	m.tickGen++
+	m.tickArmed = false
+	m.resetRoutes()
+	return old
+}
+
+func (m *Root) openSettings() tea.Cmd {
+	if err := m.profView.OpenSettings(); err != nil {
+		m.flash = shared.Sanitize(err.Error())
+	}
+	return nil
+}
+
+func (m *Root) applySettings(s profiles.SettingsSnapshot) tea.Cmd {
+	m.profileCursor = s.CurrentProfile
+	var cmds []tea.Cmd
+	if m.skin != s.Skin && (m.conn == nil || !m.conn.ProfileSkin) {
+		cmd, _ := m.ApplySkin(s.Skin)
+		cmds = append(cmds, cmd)
+	}
+	if !s.MascotOverridden && m.mascot != s.Mascot {
+		m.SetMascot(s.Mascot)
+		cmds = append(cmds, m.nextMascotBeat())
+	}
+	if m.redact != s.RedactValues && (m.conn == nil || !m.conn.ProfileRedact) {
+		m.SetRedactValues(s.RedactValues)
+	}
+	m.SetNotify(s.Notify)
+	if !s.Notify.Watched && len(m.watched) > 0 {
+		m.dropWatches()
+	}
+	if m.deps.interval != s.Interval {
+		m.deps.interval = s.Interval
+		if m.tickArmed {
+			m.tickGen++
+			m.tickArmed = false
+			cmds = append(cmds, m.armTick())
+		}
+		if m.watchedArmed {
+			m.watchedGen++
+			m.watchedArmed = false
+			cmds = append(cmds, m.armWatchedCheck())
+		}
+	}
+	if !s.Journal || m.actionOpts.ReadOnly {
+		m.SetJournal(nil)
+	} else if m.deps.journal == nil {
+		m.SetJournal(journal.Open())
+	}
+	if !s.Cosmetic {
+		m.flash = "settings saved"
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Root) applyProfileCosmetic(msg profiles.ProfileCosmeticMsg) tea.Cmd {
+	if msg.Profile != m.profileCurrent {
+		return nil
+	}
+	if m.conn != nil {
+		m.conn.ProfileSkin = msg.Skin != ""
+		m.conn.ProfileRedact = msg.RedactValues != nil
+	}
+	skin := msg.Skin
+	redact := false
+	hasRedact := msg.RedactValues != nil
+	if hasRedact {
+		redact = *msg.RedactValues
+	}
+	if skin == "" || !hasRedact {
+		if ed, ok := m.connector.(profiles.Editor); ok {
+			if gs, _, err := ed.LoadSettings(); err == nil {
+				if skin == "" {
+					skin = gs.Skin
+				}
+				if !hasRedact {
+					redact = gs.RedactValues
+				}
+			}
+		}
+		if skin == "" {
+			skin = config.DefaultSkin
+		}
+	}
+	var cmd tea.Cmd
+	if m.skin != skin {
+		cmd, _ = m.ApplySkin(skin)
+	}
+	if m.redact != redact {
+		m.SetRedactValues(redact)
+	}
+	return cmd
 }
 
 // handleProfileConnected installs a finished reconnection, or reports its

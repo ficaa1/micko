@@ -76,7 +76,7 @@ func TestDisposableDeployment(t *testing.T) {
 			{"untrusted CA", token, "", ""},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				client, err := argo.NewClient(argo.Options{Server: server, CAFile: c.ca, TokenFn: func() (string, error) { return c.token, nil }})
+				client, err := argo.NewClient(argo.Options{Server: server, CAFile: c.ca, TokenFn: func(context.Context) (string, error) { return c.token, nil }})
 				if err != nil {
 					t.Fatal("could not construct fixture client")
 				}

@@ -83,7 +83,7 @@ func (m *Root) handleNamespacesLoaded(msg namespacesLoadedMsg) tea.Cmd {
 	}
 	if msg.Err != nil {
 		if ae := core.AsAPIError(msg.Err); ae != nil {
-			m.nsView.SetError(ae.Message)
+			m.nsView.SetError(m.ssoAuthText(ae, ae.Message))
 		} else {
 			m.nsView.SetError(msg.Err.Error())
 		}

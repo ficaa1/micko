@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ type harness struct {
 // and settled on its first list.
 func newHarness(t *testing.T, fs *FixtureServer, ns string) *harness {
 	t.Helper()
-	client, err := argo.NewClient(argo.Options{Server: fs.URL(), TokenFn: func() (string, error) { return "synthetic-token", nil }})
+	client, err := argo.NewClient(argo.Options{Server: fs.URL(), TokenFn: func(context.Context) (string, error) { return "synthetic-token", nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

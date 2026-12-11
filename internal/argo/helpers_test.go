@@ -1,6 +1,7 @@
 package argo
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,7 +26,7 @@ func newTestClient(t *testing.T, srv *httptest.Server) *Client {
 func newClientWith(t *testing.T, opts Options) *Client {
 	t.Helper()
 	if opts.TokenFn == nil {
-		opts.TokenFn = func() (string, error) { return testToken, nil }
+		opts.TokenFn = func(context.Context) (string, error) { return testToken, nil }
 	}
 	c, err := NewClient(opts)
 	if err != nil {

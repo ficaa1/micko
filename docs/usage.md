@@ -14,8 +14,8 @@ services in the one you pick, and the namespace to watch, which defaults to
 the server's own. It then starts the port-forward and makes one request:
 
 - the server answers without a token: the profile uses `authMode: server`;
-- it wants one: name the environment variable that holds it, or an absolute
-  path to a file, and setup checks again;
+- if credentials are required, choose `token`, `kube` or `sso`. For SSO, enter
+  the browser address of Argo and sign in after saving the profile.
 - its certificate is self-signed: `t` trusts it for this profile
   (`insecureSkipTLSVerify: true`), `c` takes a CA file instead.
 
@@ -49,7 +49,7 @@ you on a free loopback port and closes it on exit; it needs `kubectl` on PATH
 and access through that context. The profile's `server` then supplies only
 the scheme and path prefix. For an endpoint you can already reach, leave out
 `kubeContext`, `service`, `serviceNamespace` and `remotePort`, and `server` is
-used as it is.
+used as it is. Direct connections with kube authentication can keep `kubeContext`.
 
 micko reads `$XDG_CONFIG_HOME/micko/config.yaml`, then
 `~/.config/micko/config.yaml`, then the OS user config directory, and uses the
@@ -57,14 +57,43 @@ first that exists; `--config PATH` names one. Setup saves to that file.
 
 ### Authentication and TLS
 
-For Argo's server auth mode, set `authMode: server` and omit `tokenEnv` and
-`tokenFile`: no Authorization header is sent and no dummy variable is needed.
-For bearer authentication use `authMode: token` (the default when omitted)
-and exactly one of `tokenEnv` (an environment variable name) or `tokenFile`
-(an absolute path). Tokens are read on every request so rotation works.
-The Kubernetes context does not provide an Argo bearer token, and there is
-no interactive SSO login. `--auth-mode` overrides the profile's mode, but
-server mode still rejects any configured token source.
+Choose the profile's `authMode` to match how Argo authenticates requests.
+
+| Mode | Credential |
+| --- | --- |
+| `server` | Argo authenticates requests itself. micko sends no bearer header. |
+| `token` (default) | Set exactly one of `tokenEnv` or an absolute `tokenFile`. micko reads it on each request and accepts a token with or without the `Bearer` prefix. |
+| `kube` | For Argo client auth, use the kubeconfig user's token, token file or non-interactive v1/v1beta1 ExecCredential plugin. Set `kubeContext` to select a context, or omit it on direct connections to use kubectl's current context. |
+| `sso` | For Argo SSO, sign in with a named profile using the browser flow below. |
+
+`--auth-mode` overrides the profile's mode. Only `token` accepts `tokenEnv` or
+`tokenFile`. Kube credentials are cached per connection. Expiring tokens refresh
+before expiry. A 401 discards the rejected token, and a read retries once if
+the refreshed credential changes. Mutating requests are sent once. Press `r`
+if polling has stopped after a kube authentication error.
+
+#### Sign in with SSO
+
+1. Set the profile’s `webURL` to the Argo UI's address,
+   including any path prefix. A non-loopback HTTPS `server` also works as the
+   browser address when `webURL` is omitted.
+2. Run `micko login [PROFILE]`, or press `Ctrl+L` or type `:login` in the TUI
+   to open the browser. The CLI uses `currentProfile` when you
+   omit the profile name, and accepts `--profile NAME` as an alternative
+   to a positional name. Use `--config PATH` to select the config file and
+   `--no-browser` to open the printed URL yourself. In the TUI login view,
+   `ctrl+o` reopens the browser and `ctrl+y` copies the URL.
+3. After sign-in, choose **Copy to clipboard** on Argo's `/userinfo` page.
+   Paste the whole block or the token into micko and press Enter. Terminal
+   input stays hidden. If the profile used another authentication mode, micko
+   saves `authMode: sso` and removes its `tokenEnv` and `tokenFile` settings.
+
+micko stores the token in a private file under `$XDG_CACHE_HOME/micko/tokens`
+(default `~/.cache/micko/tokens`). The filename is keyed to the profile and
+its endpoints. Requests read this file each time. If the SSO token expires,
+press `Ctrl+L` or run `:login` to sign in and refresh the current view. After a
+CLI login, press `r` in a running SSO session if a 401 paused polling. If the
+CLI changed that session’s authentication mode, reconnect to use the new settings.
 
 HTTPS verifies certificates; `caFile` or `--ca-file` selects a PEM CA bundle, and
 `insecureSkipTLSVerify: true` (or `--insecure-skip-tls-verify`) turns verification
@@ -299,7 +328,30 @@ discovers, or a name you type. `0` or `:all` lists every namespace the token
 may read, with a NAMESPACE column, and `/` then matches `namespace/name`.
 `P` opens the profile picker. On startup without `--profile`, micko connects
 to `currentProfile` or the sole configured profile automatically, and opens the
-picker when multiple profiles have no `currentProfile`. Its last row, `+ new profile`, opens setup.
+picker when multiple profiles have no `currentProfile`. Press `/` to filter by
+name and `enter` to finish filtering. A star marks the connected profile and
+`(default)` marks the startup default. Press `d` to make the selected profile
+the default, or press it again to clear the default. Press `x` to delete a
+profile, then `y` to confirm or `n`/`esc` to cancel. Deleting the connected
+profile disconnects it and leaves the picker open.
+
+Press `e` to edit a profile, including its name.
+Move between settings with `↑` and `↓`. Press `enter` to cycle a choice or
+edit text, then `enter` to apply the text. Cosmetic fields (`skin` and
+`redactValues`) save and apply immediately without reconnecting; all other
+changes save automatically when you press `esc` to leave (reconnecting if the
+edited profile is active). If saving fails validation, fix the error or press
+`esc` a second time to discard. The last picker row, `+ new profile`, opens
+setup.
+
+Press `g` in the picker or run `:settings` (alias `:config`) to edit the
+startup default, refresh interval, skin, mascot, journal, value redaction and
+notifications. The global editor uses the same keys. Each notification channel
+can be toggled independently. Turning them all off silences delivery.
+Cosmetic fields (`skin`, `mascot`, `redactValues`) save and apply live as you
+cycle them; all other settings save and apply when you press `esc` to leave.
+Profile-specific skin and redaction settings and explicit CLI overrides retain
+precedence.
 
 `o` opens the workflow in the Argo UI when the profile sets `webURL`. `y`
 copies through OSC52, so it depends on your terminal. `F` (or `ctrl+f`) shows
@@ -370,7 +422,7 @@ the floor.
 
 | Flag | Purpose |
 | --- | --- |
-| `--auth-mode server\|token` | Override authentication mode; server sends no bearer token |
+| `--auth-mode server\|token\|kube\|sso` | Override the profile authentication mode |
 | `--config PATH` | Select the configuration file |
 | `--profile NAME` | Connect to this profile instead of opening the picker |
 | `--server URL`, `--namespace NAME` | Override the profile endpoint or workflow namespace |

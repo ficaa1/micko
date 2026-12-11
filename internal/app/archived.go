@@ -137,7 +137,7 @@ func (m *Root) archivedLogOutcome(err error) bool {
 		if ae := core.AsAPIError(err); ae != nil {
 			text = ae.Message
 		}
-		m.logsView.SetError(strings.TrimSpace(text) + " — " + archivedLogNote)
+		m.logsView.SetError(m.ssoAuthText(err, strings.TrimSpace(text)) + " — " + archivedLogNote)
 		return true
 	}
 	m.logsView.SetNotice("no log lines: " + archivedLogNote)

@@ -19,7 +19,9 @@
 package profiles
 
 import (
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -27,7 +29,7 @@ import (
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
-// SwitchMsg is the picker's only output: the profile the reader chose.
+// SwitchMsg names the profile to connect to.
 type SwitchMsg struct{ Profile string }
 
 // Item is one row: the name to connect by, and enough of the profile to tell
@@ -42,16 +44,17 @@ type Item struct {
 // Model is the picker state.
 type Model struct {
 	open bool
-	// current is the connected profile, marked in the list so the reader can
-	// see where they are before they move. Empty before the first connection.
-	current string
+	// current marks the live connection; defaultProfile marks the startup choice.
+	current                  string
+	defaultProfile, deleting string
 	// items is the configured profile list, already sorted by the loader.
 	items []Item
 	// rows is items narrowed by the typed filter; the cursor indexes it.
 	rows   []Item
 	cursor int
 	// filter is what the reader has typed.
-	filter string
+	filter    string
+	filtering bool
 	// configPath is the file the items came from, named in the empty state so
 	// a reader with no profiles learns where to write one.
 	configPath string
@@ -62,8 +65,10 @@ type Model struct {
 	// screen for those seconds looks like a crash.
 	connecting string
 
-	setup Setup
-	w     wizard
+	editor Editor
+	edit   *editForm
+	setup  Setup
+	w      wizard
 
 	theme         shared.Theme
 	width, height int
@@ -86,6 +91,8 @@ func (m *Model) Open(current, cursor string) tea.Cmd {
 	m.open = true
 	m.current = current
 	m.filter = ""
+	m.filtering = false
+	m.edit, m.deleting = nil, ""
 	m.connecting = ""
 	m.stopRequest()
 	m.w = wizard{seq: m.w.seq}
@@ -100,6 +107,8 @@ func (m *Model) Open(current, cursor string) tea.Cmd {
 // Close hides the picker and abandons the wizard.
 func (m *Model) Close() {
 	m.open = false
+	m.edit, m.deleting = nil, ""
+	m.filtering = false
 	m.connecting = ""
 	m.stopRequest()
 	m.w = wizard{seq: m.w.seq}
@@ -112,6 +121,12 @@ func (m *Model) SetItems(items []Item, configPath string) {
 	m.applyFilter()
 }
 
+func (m *Model) SetDefault(name string) { m.defaultProfile = name }
+
+type DefaultChangedMsg struct{ Profile string }
+type DeletedMsg struct{ Profile, Default string }
+type OpenSettingsMsg struct{}
+
 // SetError records why the config file yielded no profiles. It is not fatal:
 // the dialog stays open and says what happened, because closing it would
 // leave a session with no connection and no way to start one.
@@ -119,7 +134,12 @@ func (m *Model) SetError(msg string) { m.lastErr = shared.Sanitize(msg) }
 
 // SetConnecting marks a running reconnection, so the dialog reports the wait
 // instead of closing onto an empty list.
-func (m *Model) SetConnecting(name string) { m.connecting = name }
+func (m *Model) SetConnecting(name string) {
+	m.connecting = name
+	if name != "" {
+		m.current = ""
+	}
+}
 
 // SetSize records the dialog box size.
 func (m *Model) SetSize(w, h int) { m.width, m.height = w, h }
@@ -127,7 +147,7 @@ func (m *Model) SetSize(w, h int) { m.width, m.height = w, h }
 // SetTheme replaces the style set the dialog is drawn in.
 func (m *Model) SetTheme(t shared.Theme) { m.theme = t }
 
-// Items returns the current candidate list (tests and the root).
+// Items returns the configured profiles in picker order.
 func (m *Model) Items() []Item { return append([]Item(nil), m.items...) }
 
 // Selected returns the profile the picker would switch to right now, or the
@@ -139,12 +159,7 @@ func (m *Model) Selected() string {
 	return ""
 }
 
-// Update implements the dialog key matrix. Every printable character narrows
-// the list, so there is no separate "search mode" to enter and leave.
-//
-// Keys are ignored while a reconnection runs: the old connection is already
-// gone and the new one is not up, so a second choice would have nothing to
-// cancel and would race the first.
+// Update routes input to the active picker, filter, editor, or setup wizard.
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if r, ok := msg.(ReplyMsg); ok {
 		return m.reply(r)
@@ -155,44 +170,130 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if m.InSetup() {
 		return m.updateSetup(msg)
 	}
+	if m.deleting != "" {
+		return m.confirmDelete(msg)
+	}
+	if m.edit != nil {
+		return m.updateEdit(msg)
+	}
+	if m.filtering && editText(&m.filter, msg) {
+		m.applyFilter()
+		return nil
+	}
 	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return nil
 	}
-	switch s := key.String(); s {
+	switch key.String() {
 	case "esc":
-		m.Close()
-		return nil
+		if m.filtering || m.filter != "" {
+			m.filtering, m.filter = false, ""
+			m.applyFilter()
+		} else {
+			m.Close()
+		}
 	case "enter":
+		if m.filtering {
+			m.filtering = false
+			return nil
+		}
 		if m.onNewRow() {
 			return m.startSetup()
 		}
 		name := m.Selected()
 		if name == "" || name == m.current {
-			m.Close()
+			if m.current != "" {
+				m.Close()
+			}
 			return nil
 		}
 		return func() tea.Msg { return SwitchMsg{Profile: name} }
-	case "up", "ctrl+p":
+	case "/":
+		m.filtering = true
+	case "g":
+		if m.editor != nil {
+			return func() tea.Msg { return OpenSettingsMsg{} }
+		}
+	case "d", "x":
+		name := m.Selected()
+		if m.editor == nil || name == "" {
+			return nil
+		}
+		if key.String() == "x" {
+			m.deleting = name
+			return nil
+		}
+		if name == m.defaultProfile {
+			name = ""
+		}
+		current, err := m.editor.SetDefaultProfile(name)
+		if err != nil {
+			m.SetError(err.Error())
+			return nil
+		}
+		m.SetDefault(current)
+		m.lastErr = ""
+		return func() tea.Msg { return DefaultChangedMsg{Profile: current} }
+	case "e":
+		if !m.filtering && m.editor != nil && m.Selected() != "" {
+			m.openEdit(m.Selected())
+		}
+	case "up", "ctrl+p", "k":
 		m.move(-1)
-		return nil
-	case "down", "ctrl+n":
+	case "down", "ctrl+n", "j":
 		m.move(1)
-		return nil
-	case "backspace":
-		r := []rune(m.filter)
-		if len(r) > 0 {
-			m.filter = string(r[:len(r)-1])
-			m.applyFilter()
-		}
-		return nil
-	default:
-		if runes := []rune(s); len(runes) == 1 && runes[0] >= 0x20 {
-			m.filter += s
-			m.applyFilter()
-		}
+	}
+	return nil
+}
+
+func (m *Model) confirmDelete(msg tea.Msg) tea.Cmd {
+	key, ok := msg.(tea.KeyPressMsg)
+	if !ok {
 		return nil
 	}
+	name := m.deleting
+	switch key.String() {
+	case "n", "esc":
+		m.deleting = ""
+	case "y":
+		m.deleting = ""
+		items, current, err := m.editor.DeleteProfile(name)
+		if err != nil {
+			m.SetError(err.Error())
+			return nil
+		}
+		m.SetDefault(current)
+		m.SetItems(items, m.configPath)
+		if name == m.current {
+			m.current = ""
+		}
+		m.lastErr = ""
+		return func() tea.Msg { return DeletedMsg{Profile: name, Default: current} }
+	}
+	return nil
+}
+
+func editText(value *string, msg tea.Msg) bool {
+	switch msg := msg.(type) {
+	case tea.PasteMsg:
+		*value += msg.Content
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "backspace":
+			_, n := utf8.DecodeLastRuneInString(*value)
+			*value = (*value)[:len(*value)-n]
+		case "ctrl+u":
+			*value = ""
+		default:
+			if msg.Text == "" {
+				return false
+			}
+			*value += msg.Text
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // rowCount is the selectable rows: the profiles, and "+ new profile" when
@@ -239,6 +340,15 @@ func (m *Model) selectName(name string) {
 	m.cursor = 0
 }
 
+func (m *Model) PaneTitle() string {
+	if m.edit != nil {
+		if _, ok := m.edit.draft.(*settingsEdit); ok {
+			return "Settings"
+		}
+	}
+	return "Profile"
+}
+
 // Hints is the dialog footer. It changes while connecting, because esc and
 // enter do nothing then and a footer that offers them would be a lie.
 func (m *Model) Hints() string {
@@ -248,11 +358,39 @@ func (m *Model) Hints() string {
 	if m.InSetup() {
 		return m.setupHints()
 	}
-	if m.current == "" {
-		// Nothing is connected yet, so there is no session to escape back to.
-		return "type to filter  ↑↓ move  enter connect  esc quit"
+	if m.deleting != "" {
+		return "y confirm  n/esc cancel"
 	}
-	return "type to filter  ↑↓ move  enter switch  esc cancel"
+	if m.edit != nil {
+		if m.edit.typing {
+			return "type or paste  ctrl+u clear  enter apply  esc revert"
+		}
+		if m.edit.discardArmed {
+			return "fix error or esc again to discard"
+		}
+		if m.edit.dirty {
+			return "↑↓ move  enter/←→ edit  esc save & back"
+		}
+		return "↑↓ move  enter/←→ edit  esc back"
+	}
+	if m.filtering {
+		return "type to filter  enter done  esc clear"
+	}
+	action, back := "switch", "cancel"
+	if m.current == "" {
+		action, back = "connect", "quit"
+	}
+	edit := ""
+	if m.editor != nil && m.Selected() != "" {
+		edit = "  e edit  d default  x delete"
+	}
+	if m.onNewRow() {
+		action = "new"
+	}
+	if m.editor != nil {
+		edit += "  g settings"
+	}
+	return "↑↓ move  enter " + action + edit + "  / filter  esc " + back
 }
 
 // BodyLines renders the dialog. The empty state is the important one: a reader
@@ -261,6 +399,12 @@ func (m *Model) Hints() string {
 func (m *Model) BodyLines() []string {
 	if m.InSetup() && m.connecting == "" {
 		return m.clamp(m.setupLines())
+	}
+	if m.deleting != "" {
+		return []string{m.theme.Warning.Render(fmt.Sprintf("delete profile %q?", shared.Sanitize(m.deleting)))}
+	}
+	if m.edit != nil && m.connecting == "" {
+		return m.editLines()
 	}
 	var lines []string
 	if m.current != "" {
@@ -273,7 +417,11 @@ func (m *Model) BodyLines() []string {
 			m.theme.Dim.Render("a port-forward can take a few seconds"))
 		return m.clamp(lines)
 	}
-	lines = append(lines, "filter: "+shared.Sanitize(m.filter)+"_")
+	if m.filtering {
+		lines = append(lines, "filter: "+shared.Sanitize(m.filter)+"_")
+	} else if m.filter != "" {
+		lines = append(lines, m.theme.Dim.Render("filter: "+shared.Sanitize(m.filter)))
+	}
 	if m.lastErr != "" {
 		lines = append(lines, "", m.theme.Warning.Render("config: "+m.lastErr))
 	}
@@ -305,6 +453,9 @@ func (m *Model) BodyLines() []string {
 			row += "  ns=" + shared.Sanitize(it.Namespace)
 		}
 		row = strings.TrimRight(row, " ")
+		if it.Name == m.defaultProfile {
+			row += m.theme.Dim.Render("  (default)")
+		}
 		switch {
 		case i == m.cursor:
 			row = m.theme.SelectRow(row, m.width)

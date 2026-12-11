@@ -326,9 +326,9 @@ func batchThenEnd(g genStamp, id uint64, batch []core.LogRecord, err error) logR
 }
 
 // tickCmd schedules the next poll.
-func (d deps) tickCmd() func() tea.Msg {
+func (d deps) tickCmd(msg tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		time.Sleep(d.interval)
-		return tickMsg{}
+		return msg
 	}
 }

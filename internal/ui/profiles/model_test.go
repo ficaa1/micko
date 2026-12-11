@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/ui/shared"
 )
 
@@ -26,6 +28,10 @@ var namedKeys = map[string]tea.KeyPressMsg{
 	"up":        {Code: tea.KeyUp},
 	"down":      {Code: tea.KeyDown},
 	"backspace": {Code: tea.KeyBackspace},
+	"right":     {Code: tea.KeyRight},
+	"left":      {Code: tea.KeyLeft},
+	"space":     {Code: tea.KeySpace, Text: " "},
+	"ctrl+u":    {Code: 'u', Mod: tea.ModCtrl},
 	"ctrl+n":    {Code: 'n', Mod: tea.ModCtrl},
 	"ctrl+p":    {Code: 'p', Mod: tea.ModCtrl},
 }
@@ -78,10 +84,14 @@ func TestPicker(t *testing.T) {
 		{"enter on the connected profile closes", "dev", "dev", "enter", nil, "", false},
 		{"up wraps", "dev", "dev", "up enter", nil, "Dev-EU", true},
 		{"ctrl+n and ctrl+p", "dev", "dev", "ctrl+n ctrl+n ctrl+p enter", nil, "prod", true},
-		{"typing narrows and keeps the mark", "dev", "dev", "d e v", []string{"* dev", "  Dev-EU"}, "", true},
-		{"typing ignores case", "dev", "dev", "P R O", []string{"  prod"}, "", true},
-		{"backspace widens", "dev", "dev", "p r o backspace backspace backspace", []string{"* dev", "  prod", "  Dev-EU"}, "", true},
-		{"typed text that matches nothing connects nothing", "dev", "dev", "z z z enter", []string{}, "", false},
+		{"typing narrows and keeps the mark", "dev", "dev", "/ d e v", []string{"* dev", "  Dev-EU"}, "", true},
+		{"typing ignores case", "dev", "dev", "/ P R O", []string{"  prod"}, "", true},
+		{"backspace widens", "dev", "dev", "/ p r o backspace backspace backspace", []string{"* dev", "  prod", "  Dev-EU"}, "", true},
+		{"typed text that matches nothing connects nothing", "dev", "dev", "/ z z z enter enter", []string{}, "", false},
+		{"vim navigation", "dev", "dev", "k j j enter", nil, "prod", true},
+		{"filter enter keeps selection", "dev", "dev", "/ p enter enter", nil, "prod", true},
+		{"esc clears applied filter", "dev", "dev", "/ p enter esc", []string{"* dev", "  prod", "  Dev-EU"}, "", true},
+		{"typing outside filter keeps rows", "dev", "dev", "p", []string{"* dev", "  prod", "  Dev-EU"}, "", true},
 		{"esc closes", "dev", "dev", "down esc", nil, "", false},
 	}
 	for _, c := range cases {
@@ -132,16 +142,16 @@ func TestStates(t *testing.T) {
 		}, nil},
 		{"config error", nil, func(m *Model) { m.SetError("profiles: not a map"); m.Open("", "") },
 			[]string{"config: profiles: not a map", "no profiles configured"}, nil},
-		{"no match", []Item{{Name: "dev"}}, func(m *Model) { m.Open("dev", "dev"); keys(m, "z z z") },
+		{"no match", []Item{{Name: "dev"}}, func(m *Model) { m.Open("dev", "dev"); keys(m, "/ z z z") },
 			[]string{"switch profile — current: dev", "filter: zzz_", "no profile matches zzz"}, []string{"* dev"}},
 		{"connecting", []Item{{Name: "dev"}, {Name: "prod"}}, func(m *Model) { m.Open("dev", "dev"); m.SetConnecting("prod") },
 			[]string{"connecting to prod…", "a port-forward can take a few seconds"}, []string{"filter:"}},
 		{"reopened", []Item{{Name: "dev"}, {Name: "prod"}}, func(m *Model) {
 			m.Open("dev", "dev")
-			keys(m, "p r o")
+			keys(m, "/ p r o")
 			m.Close()
 			m.Open("dev", "dev")
-		}, []string{"filter: _", "* dev", "  prod"}, nil},
+		}, []string{"* dev", "  prod"}, []string{"filter:"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -172,8 +182,8 @@ func TestHintsAndConnecting(t *testing.T) {
 		connecting string
 		want       string
 	}{
-		{"before the first connection", "", "", "type to filter  ↑↓ move  enter connect  esc quit"},
-		{"connected", "dev", "", "type to filter  ↑↓ move  enter switch  esc cancel"},
+		{"before the first connection", "", "", "↑↓ move  enter connect  / filter  esc quit"},
+		{"connected", "dev", "", "↑↓ move  enter switch  / filter  esc cancel"},
 		{"connecting", "dev", "prod", "connecting to prod…"},
 	}
 	for _, c := range cases {
@@ -203,5 +213,214 @@ func TestHintsAndConnecting(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type memoryEditor struct {
+	profile  config.Profile
+	settings config.GlobalSettings
+	deleted  string
+	err      error
+}
+
+func (e *memoryEditor) LoadProfile(string) (config.Profile, error) { return e.profile, nil }
+func (e *memoryEditor) Skins() []string                            { return []string{"nord", "dracula"} }
+func (e *memoryEditor) SaveProfile(oldName, name string, p config.Profile) ([]Item, string, error) {
+	if e.err != nil {
+		return nil, "", e.err
+	}
+	e.profile = p
+	return []Item{{Name: "dev"}, {Name: name, Namespace: p.Namespace}}, e.settings.CurrentProfile, nil
+}
+
+func (e *memoryEditor) SetDefaultProfile(name string) (string, error) {
+	e.settings.CurrentProfile = name
+	return name, nil
+}
+func (e *memoryEditor) DeleteProfile(name string) ([]Item, string, error) {
+	e.deleted = name
+	return []Item{{Name: "dev"}}, "", nil
+}
+func (e *memoryEditor) LoadSettings() (config.GlobalSettings, []string, error) {
+	return e.settings, []string{"dev", "prod"}, e.err
+}
+func (e *memoryEditor) UpdateSettings(s config.GlobalSettings) (SettingsSnapshot, error) {
+	if e.err != nil {
+		return SettingsSnapshot{}, e.err
+	}
+	e.settings = s
+	return SettingsSnapshot{CurrentProfile: s.CurrentProfile, Skin: s.Skin}, nil
+}
+
+func TestEditProfile(t *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{
+		{"compact", 76, 8}, {"standard", 76, 18}, {"large", 116, 32},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			m := testModel(Item{Name: "dev"}, Item{Name: "prod"})
+			m.SetSize(size.width, size.height)
+			store := &memoryEditor{profile: config.Profile{TokenEnv: "PROD_TOKEN", Namespace: "old"}}
+			m.SetEditor(store)
+			m.Open("dev", "dev")
+			keys(m, "/")
+			m.Update(tea.PasteMsg{Content: "prod"})
+			if !strings.Contains(body(m), "filter: prod_") || m.Hints() != "type to filter  enter done  esc clear" {
+				t.Fatalf("filter: %s (%s)", body(m), m.Hints())
+			}
+			keys(m, "enter")
+			if strings.Contains(body(m), "prod_") || !strings.Contains(m.Hints(), "e edit") {
+				t.Fatalf("applied filter: %s (%s)", body(m), m.Hints())
+			}
+			keys(m, "e")
+			if !strings.Contains(body(m), "PROD_TOKEN") || !strings.Contains(body(m), "tokenFile") {
+				t.Fatalf("implicit token profile: %s", body(m))
+			}
+			keys(m, "enter ctrl+u stage enter j right")
+			if strings.Contains(body(m), "tokenEnv") || !strings.Contains(body(m), "server") {
+				t.Fatal("cycling away from token kept its credential fields")
+			}
+			keys(m, "right space")
+			keys(m, "j enter")
+			m.Update(tea.PasteMsg{Content: "https://argo.test"})
+			keys(m, "enter j j enter ctrl+u n e w backspace w enter")
+			keys(m, "enter ctrl+u x esc")
+			keys(m, "j enter")
+			m.Update(tea.PasteMsg{Content: " x, y ,x, ,"})
+			keys(m, "enter j j j j enter")
+			m.Update(tea.PasteMsg{Content: "65536"})
+			keys(m, "enter esc")
+			if !strings.Contains(body(m), "1 to 65535") || !strings.Contains(body(m), "65536") || !strings.Contains(m.Hints(), "esc again to discard") {
+				t.Fatalf("invalid port: %s (%s)", body(m), m.Hints())
+			}
+			keys(m, "enter ctrl+u 2746 enter j j enter j")
+			cosmetic := keys(m, "right")
+			if !reflect.DeepEqual(cosmetic, []tea.Msg{ProfileCosmeticMsg{Profile: "prod", Skin: "nord"}}) || store.profile.Skin != "nord" || m.edit == nil {
+				t.Fatalf("cosmetic skin auto-save: %v, %+v", cosmetic, store.profile)
+			}
+			keys(m, "j")
+			show := false
+			cosmetic = keys(m, "left")
+			if !reflect.DeepEqual(cosmetic, []tea.Msg{ProfileCosmeticMsg{Profile: "prod", Skin: "nord", RedactValues: &show}}) || store.profile.RedactValues == nil || *store.profile.RedactValues {
+				t.Fatalf("cosmetic redact auto-save: %v, %+v", cosmetic, store.profile)
+			}
+			keys(m, "j enter")
+			m.Update(tea.PasteMsg{Content: "jq ."})
+			if !strings.Contains(body(m), "jq ._") || len(m.BodyLines()) > size.height || !strings.Contains(m.Hints(), "esc revert") {
+				t.Fatalf("editing last field: %s", body(m))
+			}
+			keys(m, "enter")
+			if !strings.Contains(m.Hints(), "esc save & back") {
+				t.Fatalf("dirty hints: %s", m.Hints())
+			}
+			got := keys(m, "esc")
+			if !reflect.DeepEqual(got, []tea.Msg{EditedMsg{OldProfile: "prod", Profile: "stage"}}) || m.Selected() != "stage" || !strings.Contains(body(m), "ns=new") {
+				t.Fatalf("saved picker: %v, %s", got, body(m))
+			}
+			want := config.Profile{AuthMode: "sso", Namespace: "new", WebURL: "https://argo.test", Namespaces: []string{"x", "y"}, RemotePort: 2746, InsecureSkipTLSVerify: true, Skin: "nord", RedactValues: &show, PipeCommand: "jq ."}
+			if !reflect.DeepEqual(store.profile, want) {
+				t.Fatalf("stored profile = %+v, want %+v", store.profile, want)
+			}
+			// A failed save on exit keeps the editor open; a second esc discards.
+			store.err = errors.New("config is locked")
+			keys(m, "e j left esc")
+			if !strings.Contains(body(m), "config is locked") || m.edit == nil {
+				t.Fatalf("failed exit save: %s", body(m))
+			}
+			keys(m, "esc")
+			store.err = nil
+			if store.profile.AuthMode != "sso" || m.edit != nil || !m.IsOpen() {
+				t.Fatal("second esc did not discard failed changes")
+			}
+		})
+	}
+}
+
+func TestManageProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		keys, deleted, def string
+		msg                tea.Msg
+	}{
+		{"d", "", "prod", DefaultChangedMsg{Profile: "prod"}},
+		{"d d", "", "", DefaultChangedMsg{}},
+		{"x n", "", "", nil}, {"x esc", "", "", nil},
+		{"x y", "prod", "", DeletedMsg{Profile: "prod"}},
+		{"j x y", "", "", nil}, {"j d", "", "", nil},
+		{"j g", "", "", OpenSettingsMsg{}},
+	} {
+		t.Run(tc.keys, func(t *testing.T) {
+			m := testModel(Item{Name: "dev"}, Item{Name: "prod"})
+			store := &memoryEditor{}
+			m.SetEditor(store)
+			m.SetSetup(&fakeSetup{})
+			m.Open("dev", "prod")
+			var msgs []tea.Msg
+			for _, k := range strings.Fields(tc.keys) {
+				msgs = append(msgs, keys(m, k)...)
+				if k == "x" && m.Selected() == "prod" && (!strings.Contains(body(m), `delete profile "prod"?`) || !strings.Contains(m.Hints(), "n/esc cancel")) {
+					t.Fatal("missing confirmation")
+				}
+			}
+			var last tea.Msg
+			if len(msgs) > 0 {
+				last = msgs[len(msgs)-1]
+			}
+			if !reflect.DeepEqual(last, tc.msg) || store.deleted != tc.deleted || store.settings.CurrentProfile != tc.def || !m.IsOpen() || m.deleting != "" {
+				t.Fatalf("after %s: %v, %s", tc.keys, last, body(m))
+			}
+			if strings.Contains(body(m), "(default)") != (tc.def != "") || (tc.deleted != "" && strings.Contains(body(m), "prod")) {
+				t.Fatalf("picker: %s", body(m))
+			}
+		})
+	}
+}
+
+func TestSettingsEditor(t *testing.T) {
+	for _, height := range []int{4, 8, 24} {
+		m := testModel(Item{Name: "dev"}, Item{Name: "prod"})
+		m.SetSize(70, height)
+		store := &memoryEditor{settings: config.GlobalSettings{NotifyVia: []config.NotifyVia{config.NotifySound}}}
+		m.SetEditor(store)
+		m.Open("dev", "dev")
+		if err := m.OpenSettings(); err != nil {
+			t.Fatal(err)
+		}
+		keys(m, "right j enter")
+		m.Update(tea.PasteMsg{Content: "15s"})
+		keys(m, "enter j")
+		skinMsg := keys(m, "right")
+		if len(skinMsg) != 1 || store.settings.Skin != "nord" || m.edit == nil {
+			t.Fatalf("height %d: skin did not auto-save live: %v, %+v", height, skinMsg, store.settings)
+		}
+		if snap, ok := skinMsg[0].(SettingsSnapshot); !ok || !snap.Cosmetic || snap.Skin != "nord" {
+			t.Fatalf("height %d: unexpected cosmetic snapshot %#v", height, skinMsg[0])
+		}
+		keys(m, "j left j space j space j space j space j j space j j j enter")
+		m.Update(tea.PasteMsg{Content: "Ping"})
+		keys(m, "enter j enter")
+		m.Update(tea.PasteMsg{Content: "com.example.Terminal"})
+		if !strings.Contains(body(m), "com.example.Terminal_") || len(m.BodyLines()) > height {
+			t.Fatalf("height %d: %s", height, body(m))
+		}
+		keys(m, "enter")
+		store.err = errors.New("invalid refresh interval")
+		keys(m, "esc")
+		if !strings.Contains(body(m), "invalid refresh interval") || m.edit == nil {
+			t.Fatal("failed save lost warning or editor")
+		}
+		keys(m, "enter ctrl+u")
+		if strings.Contains(body(m), "invalid refresh interval") {
+			t.Fatal("editing retained warning")
+		}
+		keys(m, "esc")
+		store.err = nil
+		got := keys(m, "esc")
+		off := false
+		want := config.GlobalSettings{CurrentProfile: "dev", RefreshInterval: "15s", Skin: "nord", Mascot: "floor", Journal: &off, RedactValues: true, NotifySuspended: true, NotifyWatched: &off, NotifyVia: []config.NotifyVia{}, NotifySound: "Ping", NotifyActivate: "com.example.Terminal"}
+		if !reflect.DeepEqual(store.settings, want) || len(got) != 1 || m.edit != nil || !m.IsOpen() {
+			t.Fatalf("height %d: %+v, %v", height, store.settings, got)
+		}
 	}
 }

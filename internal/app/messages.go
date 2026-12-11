@@ -122,4 +122,4 @@ type logSourcesMsg struct {
 }
 
 // tickMsg triggers the next poll.
-type tickMsg struct{}
+type tickMsg struct{ gen int }

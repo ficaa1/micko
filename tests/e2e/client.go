@@ -37,7 +37,7 @@ func newE2EClient(t *testing.T, cfg e2eConfig) *e2eClient {
 	t.Helper()
 	reader, err := argo.NewClient(argo.Options{
 		Server:    cfg.Server,
-		TokenFn:   func() (string, error) { return cfg.Token, nil },
+		TokenFn:   func(context.Context) (string, error) { return cfg.Token, nil },
 		UserAgent: buildinfo.UserAgent(),
 	})
 	if err != nil {

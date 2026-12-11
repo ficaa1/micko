@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/ficaa1/micko/internal/auth"
+	"github.com/ficaa1/micko/internal/config"
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/testkit"
 	"github.com/ficaa1/micko/internal/ui/profiles"
@@ -258,12 +260,19 @@ func TestAFailedSwitchKeepsThePickerOpen(t *testing.T) {
 
 func TestEscQuitsBeforeTheFirstConnection(t *testing.T) {
 	m := newRoot(nil, "", time.Second)
-	m.SetConnector(&fakeConnector{})
+	m.SetConnector(editableConnector{&fakeConnector{}})
 	m.SetProfiles(ProfileList{
 		Items:      []profiles.Item{{Name: "dev"}, {Name: "prod"}},
 		ConfigPath: "/home/x/.config/micko/config.yaml",
 	})
 	m.Init()
+	for _, seq := range [][]string{{"/"}, {"/", "p", "enter"}, {"e"}, {"x"}} {
+		keys(m, seq...)
+		keys(m, "esc")
+		if m.quitting || !m.profileDialogOpen() || !strings.Contains(screen(m), "choose a profile") || strings.Contains(screen(m), "filter:") {
+			t.Fatalf("esc after %v did not return to the unfiltered picker", seq)
+		}
+	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m.quitting {
 		t.Fatal("esc left the reader in a dialog with nothing behind it")
@@ -393,5 +402,275 @@ func TestStartWithNoProfilesOpensSetup(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m.quitting {
 		t.Fatal("esc from the picker with nothing connected did not quit")
+	}
+}
+
+func TestSSOLogin(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	login, err := auth.NewSSO("prod", "", "https://argo.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := fixtureReader(workflowFixture("after-login"))
+	m := testRoot(t, reader)
+	m.Adopt(&Connection{Reader: reader, SSO: login, Namespace: "ns", Profile: "prod"})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+	var opened []string
+	m.openURL = func(url string) error {
+		opened = append(opened, url)
+		if len(opened) == 1 {
+			return errors.New("browser unavailable")
+		}
+		return nil
+	}
+	if !strings.Contains(screen(m), ":login") {
+		t.Fatal("missing SSO action")
+	}
+	attempts := 0
+	m.conn.EnableSSO = func() error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("config locked")
+		}
+		return nil
+	}
+	if strings.Contains(screen(m), ":login") {
+		t.Fatal("an authenticated token profile advertised SSO")
+	}
+	for _, tc := range []struct{ message, want string }{
+		{"SSO token expired", "SSO token expired — press Ctrl+L or run :login to sign in with SSO"},
+		{"no cached token; use :login", "no cached token; use :login"},
+	} {
+		m.Update(listLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Done: true,
+			Err: core.NewAPIError(core.ErrUnauthenticated, 401, tc.message)})
+		got := screen(m)
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "use :login — press") || !strings.Contains(got, "ctrl+l / :login SSO") {
+			t.Errorf("missing or repeated login guidance for %q", tc.message)
+		}
+	}
+	m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	const loginURL = "https://argo.test/oauth2/redirect?redirect=/userinfo"
+	if len(opened) != 1 || opened[0] != loginURL {
+		t.Fatal("login did not launch the profile's URL")
+	}
+	got := screen(m)
+	for _, want := range []string{"SSO login — prod", "1. Sign in in your browser", loginURL,
+		`2. Click "Copy to clipboard" on /userinfo`, "3. Paste here and press Enter",
+		"Could not open a browser", "enter save  ctrl+o open browser  ctrl+y copy url  ctrl+u clear  esc cancel"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("login view is missing %q", want)
+		}
+	}
+	m.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	if len(opened) != 2 || opened[1] != loginURL || strings.Contains(screen(m), "Could not open a browser") {
+		t.Fatal("reopening did not launch the login URL and clear the warning")
+	}
+	_, copyURL := m.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
+	if copyURL == nil || copyURL() != tea.SetClipboard(loginURL)() || !strings.Contains(screen(m), "SSO login URL copied") {
+		t.Fatal("copy did not put the login URL on the clipboard")
+	}
+	m.Update(tea.PasteMsg{Content: "private invalid paste"})
+	if got := screen(m); !strings.Contains(got, "Input hidden — paste the /userinfo block or token") || strings.Contains(got, "private invalid paste") {
+		t.Fatal("unrecognized paste did not show a masked prompt")
+	}
+	m.Update(key("enter"))
+	if !strings.Contains(screen(m), "paste the ARGO_TOKEN assignment") {
+		t.Fatal("rejected paste did not show inline guidance")
+	}
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if !strings.Contains(screen(m), "waiting for a paste") {
+		t.Fatal("clear did not reset the masked input")
+	}
+	m.Update(tea.PasteMsg{Content: "export ARGO_TOKEN='Bearer v2:hidden'\nargo list"})
+	if got := screen(m); !strings.Contains(got, "Token ready (hidden)") || strings.Contains(got, "v2:") {
+		t.Fatal("recognized paste did not show masked confirmation")
+	}
+	_, retry := m.Update(key("enter"))
+	if retry == nil || m.loginInput != nil || m.flash != "SSO token saved; live session switched, but config update failed: config locked" {
+		t.Fatalf("saving with a locked config: %q, refresh %v", m.flash, retry != nil)
+	}
+	for _, msg := range runCmd(retry) {
+		m.Update(msg)
+	}
+	token, err := login.Token()
+	if err != nil || token != "v2:hidden" || !strings.Contains(screen(m), "after-login") {
+		t.Fatal("paste did not save the token and refresh the view")
+	}
+	runLine(m, "login")
+	m.Update(tea.PasteMsg{Content: "v2:renewed"})
+	_, retry = m.Update(key("enter"))
+	if retry == nil || attempts != 2 || m.conn.EnableSSO != nil || m.flash != "SSO token saved; profile switched to authMode: sso" {
+		t.Fatalf("retrying the upgrade: %q, attempts %d", m.flash, attempts)
+	}
+	for _, msg := range runCmd(retry) {
+		m.Update(msg)
+	}
+	runLine(m, "login")
+	m.Update(tea.PasteMsg{Content: "v2:discard"})
+	m.Update(key("esc"))
+	if token, err := login.Token(); err != nil || token != "v2:renewed" {
+		t.Fatal("cancel replaced the saved token")
+	}
+}
+
+type editableConnector struct{ *fakeConnector }
+
+func (editableConnector) LoadProfile(string) (config.Profile, error) {
+	return config.Profile{AuthMode: "server"}, nil
+}
+func (editableConnector) SaveProfile(oldName, newName string, _ config.Profile) ([]profiles.Item, string, error) {
+	names := []profiles.Item{{Name: "dev"}, {Name: "prod"}}
+	current := "prod"
+	for i, item := range names {
+		if item.Name == oldName {
+			names[i].Name = newName
+		}
+	}
+	if current == oldName {
+		current = newName
+	}
+	return names, current, nil
+}
+func (editableConnector) Skins() []string                               { return []string{"nord"} }
+func (editableConnector) SetDefaultProfile(name string) (string, error) { return name, nil }
+func (editableConnector) DeleteProfile(name string) ([]profiles.Item, string, error) {
+	if name == "dev" {
+		return []profiles.Item{{Name: "prod"}}, "prod", nil
+	}
+	return []profiles.Item{{Name: "dev"}}, "", nil
+}
+func (editableConnector) LoadSettings() (config.GlobalSettings, []string, error) {
+	return config.GlobalSettings{RefreshInterval: "7s"}, []string{"dev", "prod"}, nil
+}
+func (editableConnector) UpdateSettings(s config.GlobalSettings) (profiles.SettingsSnapshot, error) {
+	interval, err := time.ParseDuration(s.RefreshInterval)
+	journal := s.Journal == nil || *s.Journal
+	watched := s.NotifyWatched == nil || *s.NotifyWatched
+	return profiles.SettingsSnapshot{CurrentProfile: s.CurrentProfile, Skin: s.Skin, Interval: interval, Mascot: config.Mascot(s.Mascot), Journal: journal, RedactValues: s.RedactValues, Notify: config.Notify{Suspended: s.NotifySuspended, Watched: watched}}, err
+}
+
+func TestSaveFromProfilePicker(t *testing.T) {
+	for _, tc := range []struct{ old, name string }{{"dev", "dev"}, {"dev", "stage"}, {"prod", "prod"}, {"prod", "stage"}} {
+		name := tc.name
+		t.Run(tc.old+" to "+name, func(t *testing.T) {
+			conn := &fakeConnector{}
+			m := profileRoot(t, conn)
+			m.SetConnector(editableConnector{conn})
+			m.Adopt(mustConnect(t, conn, "dev"))
+			keys(m, "P", "/")
+			typeKeys(m, tc.old)
+			keys(m, "enter", "e")
+			if tc.old != name {
+				keys(m, "enter")
+				m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+				m.Update(tea.PasteMsg{Content: name})
+				keys(m, "enter")
+			} else {
+				keys(m, "j", "right")
+			}
+			save := keys(m, "esc")
+			if save == nil {
+				t.Fatal("exiting after edits did not save the edited profile")
+			}
+			_, reconnect := m.Update(save())
+			if tc.old == "dev" {
+				if reconnect == nil {
+					t.Fatal("saving the active profile did not reconnect")
+				}
+				m.Update(reconnect())
+				if m.profileCurrent != name || m.profileDialogOpen() || conn.closed != 1 || len(conn.asked) != 2 || conn.asked[1] != name {
+					t.Fatalf("after reconnect: closed %d, asked %v", conn.closed, conn.asked)
+				}
+			} else if reconnect != nil || !m.profileDialogOpen() || m.profView.Selected() != name || m.profileCursor != name || m.flash != "saved profile: "+name {
+				t.Fatalf("after saving prod: picker %v, selection %q, flash %q", m.profileDialogOpen(), m.profView.Selected(), m.flash)
+			}
+		})
+	}
+}
+
+func TestDeleteFromProfilePicker(t *testing.T) {
+	for _, name := range []string{"dev", "prod"} {
+		t.Run(name, func(t *testing.T) {
+			conn := &fakeConnector{}
+			m := profileRoot(t, conn)
+			m.SetConnector(editableConnector{conn})
+			m.Adopt(mustConnect(t, conn, "dev"))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			m.setInflight("list", 1, cancel)
+			keys(m, "P", "/")
+			typeKeys(m, name)
+			keys(m, "enter", "x")
+			deliver(m, keys(m, "y"))
+			if !m.profileDialogOpen() || m.flash != "deleted profile: "+name || m.connected() != (name == "prod") {
+				t.Fatalf("after deleting %s: %q, connected %v", name, m.flash, m.connected())
+			}
+			if name == "dev" && (conn.closed != 1 || ctx.Err() == nil || m.profileCurrent != "" || m.conn != nil) {
+				t.Fatal("deleted connection still active")
+			}
+			if name == "prod" && (ctx.Err() != nil || conn.closed != 0 || m.profileCurrent != "dev") {
+				t.Fatal("deleting another profile disconnected the session")
+			}
+		})
+	}
+}
+
+func TestSettingsFromPalette(t *testing.T) {
+	for _, tc := range []struct {
+		command          string
+		pinned, readOnly bool
+	}{{"settings", false, false}, {"config", true, true}} {
+		t.Run(tc.command, func(t *testing.T) {
+			conn := &fakeConnector{}
+			m := profileRoot(t, conn)
+			m.SetConnector(editableConnector{conn})
+			live := mustConnect(t, conn, "dev")
+			live.ProfileSkin, live.ProfileRedact = tc.pinned, tc.pinned
+			live.Skin = "dracula"
+			m.Adopt(live)
+			m.actionOpts.ReadOnly = tc.readOnly
+			runLine(m, tc.command)
+			if !strings.Contains(screen(m), "global settings") {
+				t.Fatal("command did not open settings")
+			}
+			// Select currentProfile (non-cosmetic), then cycle skin and mascot (live cosmetic auto-save).
+			keys(m, "space", "j", "j")
+			deliver(m, keys(m, "space"))
+			if !m.profileDialogOpen() {
+				t.Fatal("cosmetic skin change closed settings")
+			}
+			if tc.pinned && m.Skin() != "dracula" || !tc.pinned && m.Skin() != "nord" {
+				t.Fatalf("skin did not switch live: %q", m.Skin())
+			}
+			deliver(m, keys(m, "j", "space"))
+			if m.mascot != config.MascotPerch {
+				t.Fatalf("mascot did not switch live: %v", m.mascot)
+			}
+			keys(m, "j", "j")
+			deliver(m, keys(m, "space"))
+			keys(m, "j", "space")
+			save := keys(m, "esc")
+			if save == nil {
+				t.Fatal("exiting after non-cosmetic edits did not save")
+			}
+			m.Update(save())
+			if m.profileDialogOpen() || m.flash != "settings saved" || m.profileCursor != "dev" || m.deps.interval != 7*time.Second || m.mascot != config.MascotPerch || !m.notify.Suspended || !m.notify.Watched || (m.deps.journal != nil) == tc.readOnly {
+				t.Fatalf("saved settings: %q, %v, %v, %+v", m.flash, m.deps.interval, m.mascot, m.notify)
+			}
+			if tc.pinned && (m.Skin() != "dracula" || m.redact) || !tc.pinned && (m.Skin() != "nord" || !m.redact) {
+				t.Fatalf("skin %q, redact %v", m.Skin(), m.redact)
+			}
+			keys(m, "P")
+			deliver(m, keys(m, "g"))
+			keys(m, "esc")
+			if !m.profileDialogOpen() || !strings.Contains(screen(m), "(default)") {
+				t.Fatal("returning from settings lost the default in the picker")
+			}
+		})
+	}
+	m, _ := demoRoot(t)
+	runLine(m, "config")
+	if m.flash != "this session has no config file to edit" {
+		t.Fatalf("demo flash = %q", m.flash)
 	}
 }

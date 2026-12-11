@@ -245,6 +245,10 @@ func TestLoadLayers(t *testing.T) {
 		server, namespace, profile, token string
 	}{
 		{"server auth", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: server", 1), Options{}, "https://argo.example.test/argo", "workflows", "dev", ""},
+		{"kube current context", "", Options{AuthMode: "kube", Server: "https://argo.test", Namespace: "workflows"}, "https://argo.test", "workflows", "", ""},
+		{"SSO retains a direct kube context", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: sso\n    kubeContext: ctx", 1), Options{}, "https://argo.example.test/argo", "workflows", "dev", ""},
+		{"kube direct context", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: kube\n    kubeContext: ctx", 1), Options{}, "https://argo.example.test/argo", "workflows", "dev", ""},
+		{"sso CLI override", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: server", 1), Options{AuthMode: "sso"}, "https://argo.example.test/argo", "workflows", "dev", ""},
 		{"explicit token auth", yamlOneProfile + "    authMode: token\n", Options{}, "https://argo.example.test/argo", "workflows", "dev", "MICKO_TOKEN"},
 		{"profile", yamlOneProfile, Options{}, "https://argo.example.test/argo", "workflows", "dev", "MICKO_TOKEN"},
 		{"connection flags", yamlOneProfile, Options{Server: "https://cli.example.test/argo", Namespace: "cli-ns"}, "https://cli.example.test/argo", "cli-ns", "dev", "MICKO_TOKEN"},
@@ -270,6 +274,15 @@ func TestLoadRejectedInputs(t *testing.T) {
 		opts       Options
 		want       string
 	}{
+		{"kube with env", yamlOneProfile, Options{AuthMode: "kube"}, "authMode kube"},
+		{"sso with env", yamlOneProfile, Options{AuthMode: "sso"}, "authMode sso"},
+		{"kube with file", yamlTwoProfiles, Options{AuthMode: "kube"}, "authMode kube"},
+		{"sso with file", yamlTwoProfiles, Options{AuthMode: "sso"}, "authMode sso"},
+		{"sso without profile", "", Options{Server: "https://argo.test", Namespace: "ns", AuthMode: "sso"}, "named profile"},
+		{"sso with loopback", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: sso", 1), Options{Server: "https://[::1]:2746"}, "requires webURL"},
+		{"sso plain http", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: sso", 1), Options{Server: "http://example.test"}, "requires webURL"},
+		{"sso invalid webURL", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: sso\n    webURL: file:///tmp", 1), Options{}, "HTTP(S) webURL"},
+		{"kube incomplete forward", strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: kube\n    service: svc", 1), Options{}, "target requires"},
 		{"server auth with token", yamlOneProfile + "    authMode: server\n", Options{}, "authMode server"},
 		{"invalid auth mode", yamlOneProfile + "    authMode: password\n", Options{}, "authMode must"},
 		{"missing token source", strings.Replace(yamlOneProfile, "    tokenEnv: MICKO_TOKEN\n", "", 1), Options{}, "token source missing"},
@@ -414,5 +427,166 @@ profiles:
 				}
 			}
 		})
+	}
+}
+
+func TestUpdateProfile(t *testing.T) {
+	data := []byte("# shared defaults\nskin: nord\n" + strings.Replace(yamlOneProfile, "namespace: workflows", "namespace: workflows # team namespace\n    extension: 42 # extra", 1) +
+		"  # production settings\n  prod:\n    server: https://prod.test\n    namespace: production # workflows\n    authMode: server\n")
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadProfile(data, "dev")
+	if err != nil || p.AuthMode != "" || p.Skin != "" || p.TokenEnv != "MICKO_TOKEN" {
+		t.Fatalf("raw dev profile = %+v, %v", p, err)
+	}
+	p.AuthMode = "sso"
+	if err := UpdateProfile(path, "dev", p); err == nil || !strings.Contains(err.Error(), "tokenEnv") {
+		t.Fatalf("conflicting credential sources: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(data) {
+		t.Fatal("validation failure changed the file")
+	}
+	p.TokenEnv = ""
+	if err := UpdateProfile(path, "missing", p); err == nil {
+		t.Fatal("update created a missing profile")
+	}
+	if err := UpdateProfile(path, "dev", p); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProd, err := LoadProfile(data, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]Profile{"dev": p, "prod": wantProd} {
+		got, err := LoadProfile(updated, name)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s = %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+	for _, keep := range []string{"# shared defaults", "skin: nord", "# production settings", "# team namespace", "# workflows", "extension: 42 # extra", "currentProfile: dev"} {
+		if !strings.Contains(string(updated), keep) {
+			t.Errorf("update lost %q", keep)
+		}
+	}
+}
+
+func TestProfileNamesAndDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name, current string
+		mutate        func(string, Profile) error
+		wantNames     []string
+		wantDefault   string
+		fail          bool
+	}{
+		{"rename default", "dev", func(path string, p Profile) error { return SaveProfile(path, "dev", "stage", p) }, []string{"prod", "stage"}, "stage", false},
+		{"rename other", "prod", func(path string, p Profile) error { return SaveProfile(path, "dev", "stage", p) }, []string{"prod", "stage"}, "prod", false},
+		{"name taken", "dev", func(path string, p Profile) error { return SaveProfile(path, "dev", "prod", p) }, nil, "", true},
+		{"invalid name", "dev", func(path string, p Profile) error { return SaveProfile(path, "dev", "bad name", p) }, nil, "", true},
+		{"set default", "dev", func(path string, _ Profile) error { return SetCurrentProfile(path, "prod") }, []string{"dev", "prod"}, "prod", false},
+		{"clear default", "dev", func(path string, _ Profile) error { return SetCurrentProfile(path, "") }, []string{"dev", "prod"}, "", false},
+		{"unknown default", "dev", func(path string, _ Profile) error { return SetCurrentProfile(path, "missing") }, nil, "", true},
+		{"delete default", "dev", func(path string, _ Profile) error { return DeleteProfile(path, "dev") }, []string{"prod"}, "", false},
+		{"delete other", "prod", func(path string, _ Profile) error { return DeleteProfile(path, "dev") }, []string{"prod"}, "prod", false},
+		{"missing profile", "dev", func(path string, _ Profile) error { return DeleteProfile(path, "missing") }, nil, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			before := []byte(strings.Replace(yamlOneProfile, "currentProfile: dev", "defaultName: &name "+tc.current+"\ncurrentProfile: *name", 1) + "  prod: {namespace: prod} # other profile\n")
+			if err := os.WriteFile(path, before, 0600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := LoadProfile(before, "dev")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Namespace = "renamed"
+			err = tc.mutate(path, p)
+			if (err != nil) != tc.fail {
+				t.Fatalf("mutation error: %v", err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.fail {
+				if string(after) != string(before) {
+					t.Fatal("failed mutation changed the file")
+				}
+				return
+			}
+			items, current, err := ListProfiles(after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, item := range items {
+				names = append(names, item.Name)
+				if item.Name == "stage" && item.Namespace != "renamed" {
+					t.Errorf("renamed profile = %+v", item)
+				}
+			}
+			if !reflect.DeepEqual(names, tc.wantNames) || current != tc.wantDefault || !strings.Contains(string(after), "# other profile") {
+				t.Fatalf("unexpected config:\n%s", after)
+			}
+		})
+	}
+}
+
+func TestGlobalSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	off := false
+	want := GlobalSettings{CurrentProfile: "dev", RefreshInterval: "7s", Skin: "nord", Mascot: "floor", Journal: &off, RedactValues: true, NotifySuspended: true, NotifyWatched: &off, NotifyVia: []NotifyVia{}, NotifySound: "Ping", NotifyActivate: "com.example.Terminal"}
+	if got, err := LoadGlobalSettings(nil); err != nil || !reflect.DeepEqual(got, GlobalSettings{}) {
+		t.Fatalf("absent file: %+v, %v", got, err)
+	}
+	const extra = "notifications:\n  custom: keep # delivery note\nother: keep\n"
+	if err := os.WriteFile(path, []byte(yamlOneProfile+extra), 0600); err != nil {
+		t.Fatal(err)
+	}
+	skins := []string{"nord", "default"}
+	if err := UpdateGlobalSettings(path, want, skins); err != nil {
+		t.Fatal(err)
+	}
+	read := func() []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	saved := read()
+	if got, err := LoadGlobalSettings(saved); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved %+v, %v; want %+v", got, err, want)
+	}
+	for _, keep := range []string{"via: []", "journal: false", "watched: false", "custom: keep # delivery note", "other: keep", "tokenEnv: MICKO_TOKEN"} {
+		if !strings.Contains(string(saved), keep) {
+			t.Errorf("missing %q:\n%s", keep, saved)
+		}
+	}
+	for _, invalid := range []GlobalSettings{{CurrentProfile: "unknown"}, {RefreshInterval: "abc"}, {RefreshInterval: "0s"}, {RefreshInterval: "999ms"}, {RefreshInterval: "11m"}, {Skin: "other"}, {Mascot: "roof"}, {NotifyVia: []NotifyVia{"email"}}} {
+		if err := UpdateGlobalSettings(path, invalid, skins); err == nil || string(read()) != string(saved) {
+			t.Fatalf("invalid edit %+v: %v", invalid, err)
+		}
+	}
+	if err := UpdateGlobalSettings(path, GlobalSettings{}, skins); err != nil {
+		t.Fatal(err)
+	}
+	data := read()
+	if got, err := LoadGlobalSettings(data); err != nil || !reflect.DeepEqual(got, GlobalSettings{}) || !strings.Contains(string(data), "custom: keep") {
+		t.Fatalf("cleared defaults: %s (%v)", data, err)
+	}
+	empty := filepath.Join(t.TempDir(), "config.yaml")
+	if err := UpdateGlobalSettings(empty, GlobalSettings{}, skins); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(empty); err != nil || strings.TrimSpace(string(data)) != "{}" {
+		t.Fatalf("empty config = %q, %v", data, err)
 	}
 }

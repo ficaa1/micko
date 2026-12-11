@@ -45,11 +45,11 @@ type Notify struct {
 // so that leaving it out keeps it on: watching a workflow is already the
 // request to hear about it.
 type notifyFile struct {
-	Suspended bool     `yaml:"suspended,omitempty"`
-	Watched   *bool    `yaml:"watched,omitempty"`
-	Via       []string `yaml:"via,omitempty"`
-	Sound     string   `yaml:"sound,omitempty"`
-	Activate  string   `yaml:"activate,omitempty"`
+	Suspended bool        `yaml:"suspended,omitempty"`
+	Watched   *bool       `yaml:"watched,omitempty"`
+	Via       []NotifyVia `yaml:"via,omitempty"`
+	Sound     string      `yaml:"sound,omitempty"`
+	Activate  string      `yaml:"activate,omitempty"`
 }
 
 // DefaultNotify is the setting with no notifications section: watched
@@ -79,7 +79,7 @@ func (f *notifyFile) parse() (Notify, error) {
 	if f.Via != nil {
 		n.Via = nil
 		for _, v := range f.Via {
-			switch via := NotifyVia(strings.ToLower(strings.TrimSpace(v))); via {
+			switch via := NotifyVia(strings.ToLower(strings.TrimSpace(string(v)))); via {
 			case NotifyDesktop, NotifySound, NotifyBell, NotifyTerminal:
 				n.Via = append(n.Via, via)
 			default:

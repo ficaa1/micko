@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/core"
 )
 
@@ -60,15 +63,33 @@ func TestWatchEndings(t *testing.T) {
 		err   *core.APIError
 		retry bool
 		mode  string
+		sso   bool
 	}{
-		{"unauthorized", core.NewAPIError(core.ErrUnauthenticated, 401, "unauthorized"), false, "authentication"},
-		{"rate limited", core.NewAPIError(core.ErrRateLimited, 429, "slow down"), true, "rate limited"},
+		{"unauthorized", core.NewAPIError(core.ErrUnauthenticated, 401, "unauthorized"), false, "authentication", false},
+		{"profile supports SSO", core.NewAPIError(core.ErrUnauthenticated, 401, "expired"), false, "run :login to sign in", true},
+		{"rate limited", core.NewAPIError(core.ErrRateLimited, 429, "slow down"), true, "rate limited", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := testRoot(t, fixtureReader())
+			if c.sso {
+				login, err := auth.NewSSO("prod", "https://argo.test", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				m.Adopt(&Connection{Reader: fixtureReader(), SSO: login, EnableSSO: func() error { return nil }, Namespace: "ns", Profile: "prod"})
+				m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+			}
 			_, cmd := m.Update(watchDoneMsg{Err: core.NewWatchError(core.WatchEnded, c.err.Message, "", c.err)})
 			if (cmd != nil) != c.retry || !strings.Contains(m.watchMode, c.mode) {
 				t.Fatalf("retry scheduled %v, mode %q", cmd != nil, m.watchMode)
+			}
+			if c.sso {
+				if !strings.Contains(screen(m), "ctrl+l / :login SSO") {
+					t.Fatal("the stopped watch did not show how to sign in")
+				}
+				if _, cmd := m.Update(tickMsg{}); cmd != nil {
+					t.Fatal("a tick restarted polling after the SSO credential was rejected")
+				}
 			}
 		})
 	}

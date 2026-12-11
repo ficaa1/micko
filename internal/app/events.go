@@ -288,7 +288,7 @@ func (m *Root) handleEventsDone(msg eventsDoneMsg) tea.Cmd {
 	switch {
 	case ae != nil && (ae.Kind == core.ErrUnauthenticated || ae.Kind == core.ErrForbidden):
 		st.state = eventStopped
-		st.reason = "not allowed to watch events in " + m.events.ref.Namespace
+		st.reason = m.ssoAuthText(ae, "not allowed to watch events in "+m.events.ref.Namespace)
 		return nil
 	case (errors.As(msg.Err, &we) && we.Kind == core.WatchUnsupported) || (ae != nil && ae.Kind == core.ErrNotFound):
 		st.state = eventStopped

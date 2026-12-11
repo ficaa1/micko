@@ -29,9 +29,17 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "login" {
+		return login(args[1:], os.Stdin, os.Stderr)
+	}
 	fs := flag.NewFlagSet("micko", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	authMode := fs.String("auth-mode", "", "authentication: server (no bearer token) or token (token source required)")
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: micko [flags]")
+		fmt.Fprintln(fs.Output(), "       micko login [PROFILE]   Sign in to an SSO profile (see micko login --help)")
+		fs.PrintDefaults()
+	}
+	authMode := fs.String("auth-mode", "", "authentication mode: server, token, kube or sso")
 	demo := fs.Bool("demo", false, "run against the built-in synthetic demo dataset (no network, no writes)")
 	versionFlag := fs.Bool("version", false, "print version and exit")
 	configPath := fs.String("config", "", "configuration file path")
@@ -101,6 +109,7 @@ func run(args []string) int {
 			Skins:                 shared.SkinNames(),
 			RedactValues:          *redactValues,
 			Mascot:                mascot.spot,
+			MascotSet:             mascot.set,
 			Diagnostics:           os.Stderr,
 		})
 		if err != nil {
@@ -176,14 +185,17 @@ func newClock(demo bool) (app.Clock, *testkit.FakeClock) {
 }
 
 // mascotFlag is --mascot. Bare, it perches Mićko; --mascot=floor sits him
-// on the floor of the pane, and --mascot=false leaves him to the config
-// file.
-type mascotFlag struct{ spot config.Mascot }
+// on the floor of the pane, and --mascot=false keeps him off.
+type mascotFlag struct {
+	spot config.Mascot
+	set  bool
+}
 
 func (f *mascotFlag) String() string { return string(f.spot) }
 
 func (f *mascotFlag) Set(s string) (err error) {
 	f.spot, err = config.ParseMascot(s)
+	f.set = err == nil
 	return err
 }
 

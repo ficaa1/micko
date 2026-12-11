@@ -52,11 +52,16 @@ Nix: Linux x86_64/ARM64 and macOS ARM64; Intel macOS is not supported.
 
 Run `micko`. With no profiles it opens setup: pick a kube context, the Argo
 Server found in it and a namespace, and micko forwards to the server and
-checks it. If it wants a token, name the environment variable or file that
-holds it; if its certificate is self-signed, `t` trusts it or `c` takes a CA
+checks it. If it needs credentials, choose a token source, kubeconfig or
+browser SSO. For a self-signed certificate, `t` trusts it or `c` takes a CA
 file. Name the profile, and `enter` saves it to `~/.config/micko/config.yaml`
-and connects. Setup needs `kubectl` on your PATH. `P` switches profile, and
-`+ new profile` there adds another. Press `?` for help.
+and connects. Setup needs `kubectl` on your PATH.
+
+Press `P` to manage profiles. Use `/` to filter, `e` to edit or rename, `d` to
+set or clear the startup default, and `x` then `y` to delete. Choose
+`+ new profile` to run setup again. Press `g` in the picker or run `:settings`
+(alias `:config`) to edit global settings. Cosmetic changes (`skin`, `mascot`,
+`redactValues`) apply and save immediately; other changes save on `esc`.
 
 To write profiles by hand:
 
@@ -90,15 +95,22 @@ profiles:
 ```
 
 ```sh
-export ARGO_TOKEN=$(argo auth token | sed 's/^Bearer //')  # micko adds "Bearer "
+export ARGO_TOKEN="$(argo auth token)"
 micko --profile prod
 ```
 
-`tokenEnv` names an environment variable; `tokenFile` names a file. micko
-reads the token from it on every request and never logs or shows it. If your
-Argo Server runs with `--auth-mode=server` it needs no token: use
-`authMode: server` and omit both token sources. Plain `http` is only allowed
-to loopback addresses.
+micko reads `tokenEnv` or `tokenFile` on each request. For Argo server auth,
+set `authMode: server`. For Argo client auth, `authMode: kube` uses the
+selected kubeconfig context's bearer credentials, including exec plugins.
+If Argo rejects a kube token on a read, micko refreshes it and retries once
+when the credential changes.
+
+For browser SSO, set the profile’s `webURL` to the public Argo UI address,
+or use its non-loopback HTTPS `server`. Run `micko login prod`, or press
+`Ctrl+L` or type `:login` in the TUI after an authentication error. Sign in,
+choose **Copy to clipboard** on Argo’s `/userinfo` page, and paste into micko.
+A successful login switches the profile to `authMode: sso` and clears its
+`tokenEnv` and `tokenFile` settings.
 
 Run `micko --demo` to browse synthetic workflows offline in read-only mode.
 The same demo runs in a browser at

@@ -59,3 +59,18 @@ profiles:
     # This profile's own skin, e.g. a warm one for production.
     # skin: gruvbox-dark
     # redactValues: true
+
+  client-auth:
+    server: https://argo.example.com
+    namespace: workflows
+    authMode: kube
+    # Without kubeContext a direct connection uses kubectl's current context.
+    kubeContext: my-cluster
+
+  browser-login:
+    server: https://argo.example.com/argo
+    namespace: workflows
+    authMode: sso
+    # Run micko login --profile browser-login, or use :login in the TUI.
+    # A forwarded profile needs the browser-facing address here.
+    # webURL: https://workflows.example.com/argo
