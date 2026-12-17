@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ficaa1/micko/internal/auth"
 	"github.com/ficaa1/micko/internal/buildinfo"
 )
 
@@ -161,6 +162,73 @@ func quit(t *testing.T, p *PTYProcess, keys ...string) {
 	send(t, p, keys...)
 	if code, err := p.WaitFor(10 * time.Second); err != nil || code != 0 {
 		t.Fatalf("exit = %d, %v; want 0", code, err)
+	}
+}
+
+// A fresh /userinfo copy completes interactive login without a paste or Enter.
+func TestPTYLoginClipboard(t *testing.T) {
+	binary(t)
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("WAYLAND_DISPLAY", "test")
+	t.Setenv("MICKO_NO_CLIPBOARD", "")
+	t.Setenv("SSH_CONNECTION", "")
+	t.Setenv("SSH_TTY", "")
+	t.Setenv("SSH_CLIENT", "")
+	write := func(name, text string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	server := newSeededServer(t)
+	config := write("config.yaml", "profiles:\n  dev:\n    server: "+server.URL()+"\n    webURL: https://dev.test\n    authMode: sso\n    namespace: "+testNS+"\n")
+	for _, name := range []string{"xdg-open", "open"} {
+		write(name, "#!/bin/sh\n: > \"$XDG_CACHE_HOME/opened\"\n")
+	}
+	for _, name := range []string{"wl-paste", "pbpaste"} {
+		write(name, `#!/bin/sh
+token=old
+if [ -e "$XDG_CACHE_HOME/opened" ]; then
+    if [ -e "$XDG_CACHE_HOME/seen" ]; then token=fresh; fi
+    : > "$XDG_CACHE_HOME/seen"
+fi
+echo "export ARGO_SERVER='dev.test:443'
+export ARGO_HTTP1=true
+export ARGO_SECURE=true
+export ARGO_BASE_HREF=
+export ARGO_TOKEN='Bearer v2:$token'"
+`)
+	}
+	login, err := auth.NewSSO("dev", "https://dev.test", server.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"login", "ctrl+l"} {
+		t.Run(entry, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			var p *PTYProcess
+			if entry == "login" {
+				p = start(t, 100, 30, "login", "--config", config, "dev")
+				if code, err := p.WaitFor(5 * time.Second); err != nil || code != 0 {
+					t.Fatalf("login did not finish on copy: exit %d, %v", code, err)
+				}
+				if !strings.Contains(p.Screen(), "Saved SSO token") || strings.Contains(p.Screen(), "press Enter to save") {
+					t.Fatal("a copied token should be saved without asking for confirmation")
+				}
+			} else {
+				p = start(t, 100, 30, "--config", config, "--profile", "dev")
+				await(t, p, []string{"no cached SSO token"}, nil)
+				send(t, p, "\x0c")
+				await(t, p, []string{"Watching the clipboard", "wf-a"}, nil)
+				quit(t, p, "q")
+			}
+			if token, err := login.Token(); err != nil || token != "v2:fresh" || strings.Contains(p.Raw(), "v2:") {
+				t.Fatal("login should save the new token without displaying it")
+			}
+		})
 	}
 }
 

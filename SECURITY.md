@@ -11,12 +11,17 @@ Fixes go into the latest release.
 
 ## How micko handles credentials
 
-- The bearer token comes from an environment variable (`tokenEnv`) or a file
-  (`tokenFile`, `--token-file`). micko reads it on every request, sends it
-  only in the Authorization header and never puts it in a URL, an error or
-  a log. Startup errors name the missing
-  setting, never its value. Keep literal tokens out of command lines and
-  committed configs.
+- During interactive SSO login, micko checks the local clipboard for up to
+  three minutes. It accepts a new Argo `/userinfo` export only when the
+  browser address matches the profile. It never runs the copied commands
+  or clears the clipboard. Set `MICKO_NO_CLIPBOARD=1` to use manual paste.
+  The token is saved in a private [per-profile cache](docs/usage.md#sign-in-with-sso).
+- In token mode, the bearer token comes from an environment variable
+  (`tokenEnv`) or a file (`tokenFile`, `--token-file`). micko reads it on
+  every request, sends it only in the Authorization header and never puts
+  it in a URL, an error or a log. Startup errors name the missing setting,
+  never its value. Keep literal tokens out of command lines and committed
+  configs.
 - micko connects only to the Argo Server in your profile. With port-forward
   it runs `kubectl port-forward` against your kubeconfig context and stops
   it on exit.

@@ -122,10 +122,13 @@ press `P`, pick the profile and press `e`.
 
 1. Run `micko login prod`, or press `Ctrl+L` in micko.
 2. Sign in to Argo in the browser that opens.
-3. On the page Argo shows next, click **Copy to clipboard**.
-4. Paste into micko and press `enter`.
+3. On the page Argo shows next, click **Copy to clipboard**. When micko
+   is watching the clipboard, that finishes sign-in.
 
-micko remembers the login. When it expires, press `Ctrl+L` and sign in again.
+If micko can't read the clipboard, paste into the login prompt and press
+`enter`. micko remembers the login until it expires. Press `Ctrl+L` to sign
+in again. See the [SSO guide](docs/usage.md#sign-in-with-sso) for clipboard
+tools and how to turn off automatic reading.
 
 ## Compatibility
 

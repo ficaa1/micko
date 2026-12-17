@@ -142,9 +142,8 @@ type Root struct {
 
 	// flash is the footer report of the last explicit command, cleared by the
 	// next key.
-	flash        string
-	loginInput   *shared.SecretInput
-	loginWarning string
+	flash      string
+	loginInput *shared.SecretInput
 
 	webURL string
 
@@ -536,6 +535,12 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.mascotBeat = (m.mascotBeat + 1) % len(m.mascotBeats())
 		return m, m.nextMascotBeat()
+
+	case shared.LoginReadyMsg, shared.LoginCopyMsg:
+		if m.loginInput != nil {
+			return m, m.updateLogin(msg)
+		}
+		return m, nil
 
 	case tea.PasteMsg:
 		if m.loginInput != nil {
@@ -1989,6 +1994,7 @@ func (m *Root) resizeChildren(msg tea.WindowSizeMsg) {
 // quit cancels all in-flight work and returns the Quit command, which
 // restores the terminal.
 func (m *Root) quit() tea.Cmd {
+	m.stopLogin()
 	m.cancelAll()
 	// A kubectl port-forward is a child process, so it must be closed on quit.
 	if m.conn != nil && m.conn.Close != nil {
