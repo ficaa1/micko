@@ -96,10 +96,13 @@ kbd { display: inline-block; min-width: 1.9em; text-align: center; font-weight: 
 .win .bar b { flex: 1; text-align: center; font-size: 13px; color: var(--soft); margin-right: 50px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The video */
-.film { margin: 64px auto 0; max-width: 1100px; }
+.film { margin: 64px auto 0; scroll-margin-top: 76px; max-width: clamp(480px, (100svh - 160px) * 16 / 9, 1100px); }
+.film .bar { height: 58px; }
+.film .bar b { text-align: left; margin: 0 0 0 8px; }
 .film video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--paper); }
-.film .ctl { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 10px; }
-.film .ctl button { cursor: pointer; font-family: inherit; }
+.film .ctl:not([hidden]) { display: flex; gap: 10px; }
+.film .ctl button { cursor: pointer; font-family: inherit; white-space: nowrap; min-width: 7em; }
+.film .ctl [data-sound] { min-width: 7.6em; }
 .film .ctl button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
 
 /* Screens drawn from real captures, 124×32 cells, scaled to their box. */
@@ -249,7 +252,11 @@ p code, td code { background: var(--paper2); color: var(--ink); padding: 0 .3em;
 h2 { text-wrap: balance; }
 .feat > *, .bird > * { min-width: 0; }
 @media (max-width: 600px) {
-  .film .ctl { right: 8px; bottom: 8px; gap: 6px; }
-  .film .ctl .pill { font-size: 12px; padding: 3px 8px; box-shadow: 2px 2px 0 var(--ink); }
+  .film .bar { height: 50px; padding: 0 10px; }
+  .film .bar b { margin: 0; }
+  .film .ctl .pill { font-size: 12px; padding: 6px 8px; box-shadow: 2px 2px 0 var(--ink); }
   .query { font-size: 22px; }
+}
+@media (max-width: 374px) {
+  .film .bar i { display: none; }
 }
