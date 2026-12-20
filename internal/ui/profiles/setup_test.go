@@ -12,7 +12,8 @@ import (
 
 // fakeSetup answers the wizard from fixed data and records what it was asked.
 type fakeSetup struct {
-	servers []Server
+	servers    []Server
+	contextErr error
 	// checks answers each probe in turn; the last one repeats.
 	checks     []Outcome
 	probed     []Draft
@@ -21,6 +22,9 @@ type fakeSetup struct {
 }
 
 func (f *fakeSetup) KubeContexts(context.Context) ([]string, string, error) {
+	if f.contextErr != nil {
+		return nil, "", f.contextErr
+	}
 	return []string{"kind-dev", "arn:aws:eks:eu-west-1:1:cluster/prod"}, "kind-dev", nil
 }
 
