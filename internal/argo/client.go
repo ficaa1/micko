@@ -39,6 +39,7 @@ type Client struct {
 	// Never stored, never logged.
 	tokenFn         func(context.Context) (string, error)
 	invalidateToken func(string)
+	kube            Kubernetes
 	// tokenSource describes where credentials come from ("env var FOO",
 	// "token file /path") for sanitized error guidance — names only,
 	// never values.
@@ -91,6 +92,8 @@ type Options struct {
 	TokenFn func(context.Context) (string, error)
 	// InvalidateToken discards a cached credential rejected by the server.
 	InvalidateToken func(string)
+	// Kubernetes reads live resources when Argo denies access.
+	Kubernetes Kubernetes
 	// TokenSource is the sanitized description used in error messages
 	// ("token file /path", "env var ARGO_TOKEN"). Empty means unknown.
 	TokenSource string
@@ -209,6 +212,7 @@ func NewClient(opts Options) (*Client, error) {
 		base:                  u,
 		tokenFn:               opts.TokenFn,
 		invalidateToken:       opts.InvalidateToken,
+		kube:                  opts.Kubernetes,
 		tokenSource:           opts.TokenSource,
 		caFile:                opts.CAFile,
 		insecureSkipTLSVerify: opts.InsecureSkipTLSVerify,
@@ -384,7 +388,7 @@ func (c *Client) send(ctx context.Context, req *http.Request, ep endpoint) (*htt
 		}
 		return nil, core.WrapAPIError(core.ErrUnavailable, 0, fmt.Sprintf("server unreachable: %s", sanitizeLine(msg)), err)
 	}
-	timer.track(resp)
+	timer.track(ctx, resp)
 	// No redirect hop may ever carry our credentials.
 	// A 3xx served as a *final* answer without a redirect hop (unusual
 	// gateway/proxy behavior) is still readable — but its Location, if
@@ -648,41 +652,41 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 		// listOptions.limit is a string-encoded integer on the wire.
 		query.Set("listOptions.limit", fmt.Sprintf("%d", q.Limit))
 	}
+	fallback := kubeRead{resource: "workflows", namespace: q.Namespace}
 	if q.Continue != "" {
-		// Continuation token passed back verbatim, never parsed.
-		query.Set("listOptions.continue", q.Continue)
+		token := q.Continue
+		if c.kube != nil {
+			token, fallback.direct = strings.CutPrefix(token, "kube:")
+			if !fallback.direct {
+				token = strings.TrimPrefix(token, "argo:")
+			}
+		}
+		query.Set("listOptions.continue", token)
 	}
 	if q.LabelSelector != "" {
 		query.Set("listOptions.labelSelector", q.LabelSelector)
 	}
 	query.Set("fields", listFields)
-	req, err := c.newRequest(ctx, path, query)
+	var page core.Page
+	err := c.workflowBatches(ctx, endpointList, path, query, &fallback, func(body []byte) (string, error) {
+		batch, err := decodeListPage(body)
+		if err != nil {
+			return "", core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable response (protocol mismatch; see docs/development.md)", err)
+		}
+		page.Items = append(page.Items, batch.Items...)
+		page.ResourceVersion, page.Continue = batch.ResourceVersion, batch.Continue
+		return batch.Continue, nil
+	})
 	if err != nil {
 		return core.Page{}, err
 	}
-	resp, err := c.do(ctx, req, endpointList)
-	if err != nil {
-		return core.Page{}, err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return core.Page{}, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return core.Page{}, err
-	}
-	if len(body) == 0 {
-		return core.Page{}, core.ErrProtocalf("list: empty response body")
-	}
-	// SSO/reverse-proxy interception can answer 200 with a login page: surface
-	// the guidance instead of a protocol error.
-	if isHTMLBody(body, resp) {
-		return core.Page{}, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
-	}
-	page, err := decodeListPage(body)
-	if err != nil {
-		return core.Page{}, core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable response (protocol mismatch; see docs/development.md)", err)
+	if page.Continue != "" && c.kube != nil {
+		// Tag both sources so an opaque Argo token can never select Kubernetes.
+		if fallback.direct {
+			page.Continue = "kube:" + page.Continue
+		} else {
+			page.Continue = "argo:" + page.Continue
+		}
 	}
 	if !q.SkipGateScan {
 		if err := c.markSuspended(ctx, q, &page); err != nil {
@@ -726,38 +730,33 @@ func (c *Client) markSuspended(ctx context.Context, q core.Query, page *core.Pag
 func (c *Client) SuspendedUIDs(ctx context.Context, namespace, labelSelector string) (map[string]bool, error) {
 	ctx, cancel := c.withUnaryDeadline(ctx)
 	defer cancel()
+	if c.kube != nil && namespace == "" {
+		if err := c.checkClusterScope(ctx); err != nil {
+			return nil, err
+		}
+	}
 	selector := incompleteSelector
 	if labelSelector != "" {
 		// A comma-separated selector is an AND of its requirements.
 		selector = labelSelector + "," + incompleteSelector
 	}
 	path := "/api/v1/workflows/" + url.PathEscape(namespace)
-	req, err := c.newRequest(ctx, path, url.Values{
+	query := url.Values{
 		"listOptions.limit":         []string{fmt.Sprintf("%d", gateScanLimit)},
 		"listOptions.labelSelector": []string{selector},
 		"fields":                    []string{gateFields},
+	}
+	fallback := kubeRead{resource: "workflows", namespace: namespace}
+	suspended := make(map[string]bool)
+	err := c.workflowBatches(ctx, endpointGate, path, query, &fallback, func(body []byte) (string, error) {
+		next, err := decodeSuspendedUIDs(body, suspended)
+		if err != nil {
+			return "", core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable gate scan (protocol mismatch; see docs/development.md)", err)
+		}
+		return next, nil
 	})
 	if err != nil {
 		return nil, err
-	}
-	resp, err := c.do(ctx, req, endpointGate)
-	if err != nil {
-		return nil, err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if isHTMLBody(body, resp) {
-		return nil, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
-	}
-	suspended, err := decodeSuspendedUIDs(body)
-	if err != nil {
-		return nil, core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable gate scan (protocol mismatch; see docs/development.md)", err)
 	}
 	return suspended, nil
 }
@@ -856,28 +855,13 @@ func (c *Client) getWorkflow(ctx context.Context, ref core.Ref, fields string) (
 	if fields != "" {
 		query.Set("fields", fields)
 	}
-	req, err := c.newRequest(ctx, path, query)
+	var fallback *kubeRead
+	if ref.Namespace != "" && ref.Name != "" {
+		fallback = &kubeRead{resource: "workflows", namespace: ref.Namespace, name: ref.Name}
+	}
+	body, err := c.readResource(ctx, endpointGet, path, query, fallback)
 	if err != nil {
 		return core.Workflow{}, err
-	}
-	resp, err := c.do(ctx, req, endpointGet)
-	if err != nil {
-		return core.Workflow{}, err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return core.Workflow{}, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return core.Workflow{}, err
-	}
-	if len(body) == 0 {
-		return core.Workflow{}, core.ErrProtocalf("get %s/%s: empty response body", ref.Namespace, ref.Name)
-	}
-	// Same 200-with-login-page interception guard as List.
-	if isHTMLBody(body, resp) {
-		return core.Workflow{}, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
 	}
 	wf, err := decodeWorkflowDetail(body)
 	if err != nil {

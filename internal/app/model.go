@@ -1180,6 +1180,9 @@ func (m *Root) serverLabel() string {
 	if !m.connected() {
 		return "no profile"
 	}
+	if m.conn != nil && m.conn.FallbackKubeContext != "" {
+		return m.actionOpts.Server + " · kube fallback: " + m.conn.FallbackKubeContext
+	}
 	return m.actionOpts.Server
 }
 

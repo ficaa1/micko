@@ -68,10 +68,13 @@ func (s *stopReader) Execute(_ context.Context, req core.ActionRequest) (core.Ac
 
 func (s *stopReader) execs() int { return s.execCalls }
 
-// refusingReader fails the preflight read, so no action is ever sent.
+// Only the fallback identity can read this workflow.
 type refusingReader struct{ *testkit.FakeReader }
 
-func (refusingReader) Get(context.Context, core.Ref) (core.Workflow, error) {
+func (r refusingReader) Get(ctx context.Context, ref core.Ref) (core.Workflow, error) {
+	if !core.PrimaryReadsOnly(ctx) {
+		return r.FakeReader.Get(ctx, ref)
+	}
 	return core.Workflow{}, errors.New("preflight read failed")
 }
 
@@ -109,7 +112,7 @@ func TestActionOutcome(t *testing.T) {
 		{"a send that failed after leaving", func() reader {
 			return &betaReader{FakeReader: fixtureReader(wf), execErr: errors.New("connection reset after send")}
 		}, core.ActionTerminate, core.ActionUnknown, 1},
-		{"a failed preflight", func() reader { return refusingReader{fixtureReader(wf)} }, core.ActionRetry, core.ActionRefused, 0},
+		{"a failed preflight", func() reader { return refusingReader{fixtureReader(failed)} }, core.ActionRetry, core.ActionRefused, 0},
 		{"a stop still running its exit handler", func() reader { return &stopReader{FakeReader: fixtureReader(wf), phases: []string{"Running"}} }, core.ActionStop, core.ActionAccepted, 1},
 		{"a stop that reaches a terminal phase", func() reader {
 			return &stopReader{FakeReader: fixtureReader(wf), phases: []string{"Running", "Succeeded"}}

@@ -290,17 +290,18 @@ func (c *Connector) Connect(ctx context.Context, profile string) (*app.Connectio
 
 	var once sync.Once
 	conn := &app.Connection{
-		Reader:      client,
-		Profile:     cfg.ProfileName,
-		Server:      cfg.Server,
-		Namespace:   cfg.Namespace,
-		WebURL:      cfg.WebURL,
-		SSO:         sso,
-		EnableSSO:   enableSSO,
-		PipeCommand: cfg.PipeCommand,
-		Skin:        cfg.Skin,
-		Redact:      cfg.RedactValues,
-		ProfileSkin: cfg.ProfileSkin, ProfileRedact: cfg.ProfileRedact,
+		Reader:              client,
+		Profile:             cfg.ProfileName,
+		Server:              cfg.Server,
+		Namespace:           cfg.Namespace,
+		WebURL:              cfg.WebURL,
+		SSO:                 sso,
+		FallbackKubeContext: cfg.FallbackKubeContext,
+		EnableSSO:           enableSSO,
+		PipeCommand:         cfg.PipeCommand,
+		Skin:                cfg.Skin,
+		Redact:              cfg.RedactValues,
+		ProfileSkin:         cfg.ProfileSkin, ProfileRedact: cfg.ProfileRedact,
 		Namespaces:  cfg.Namespaces,
 		Interval:    cfg.RefreshInterval,
 		States:      states,
@@ -331,6 +332,9 @@ func (c *Connector) clientOptions(cfg config.Config) argo.Options {
 		provider := kube.NewCredentials(c.kubectl, cfg.Target.Context)
 		opts.TokenFn, opts.InvalidateToken = provider.Token, provider.Invalidate
 	case "sso":
+		if cfg.FallbackKubeContext != "" {
+			opts.Kubernetes = kube.API{Context: cfg.FallbackKubeContext}
+		}
 		opts.TokenFn = func(context.Context) (string, error) { return cfg.SSO.Token() }
 	case "token":
 		opts.TokenFn = func(context.Context) (string, error) {

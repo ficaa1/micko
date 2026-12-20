@@ -127,6 +127,11 @@ press `P`, pick the profile and press `e`.
 
 micko remembers the login. When it expires, press `Ctrl+L` and sign in again.
 
+If SSO can open a workflow but can't read its logs, press `P`, select the
+profile and press `e`. Set `fallbackKubeContext` to a kubeconfig context for
+the same cluster. With this [optional fallback](docs/usage.md#kubernetes-read-fallback),
+micko can use `kubectl` for denied reads. Actions always use SSO.
+
 ## Compatibility
 
 Tested live against Argo Workflows v4.1.2 on macOS arm64, through

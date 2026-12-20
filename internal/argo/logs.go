@@ -101,16 +101,28 @@ func (c *Client) StreamLogs(ctx context.Context, req core.LogRequest, cb func(co
 	if err != nil {
 		return err
 	}
-	defer drainAndClose(resp.Body)
-
 	if resp.StatusCode != http.StatusOK {
-		// An error before any chunk arrives as a plain HTTP error.
-		return mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
+		if !accessDenied(resp.StatusCode) || c.kube == nil {
+			defer drainAndClose(resp.Body)
+			return mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
+		}
+	} else {
+		delivered := false
+		err = consumeLogStream(ctx, resp.Body, req, headerGet(resp, "Content-Type"), c.now, func(r core.LogRecord) error {
+			delivered = true
+			return cb(r)
+		})
+		if delivered || c.kube == nil || !inBandAccessDenied(err) {
+			_ = resp.Body.Close()
+			return err
+		}
 	}
 
-	// A login page served with 200 by an SSO proxy is caught inside the parser,
-	// which reports it as such rather than as a protocol error.
-	return consumeLogStream(ctx, resp.Body, req, headerGet(resp, "Content-Type"), c.now, cb)
+	_ = resp.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.streamKubeLogs(ctx, req, cb)
 }
 
 // consumeLogStream parses the response body chunk-by-chunk, dispatching

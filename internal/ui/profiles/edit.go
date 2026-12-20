@@ -97,6 +97,8 @@ func (e *profileEdit) fields() []editField {
 	fields := []editField{{label: "name", value: &e.name}, {label: "authMode", value: &p.AuthMode, choices: []string{"kube", "sso", "token", "server"}}}
 	if p.AuthMode == "token" || p.AuthMode == "" {
 		fields = append(fields, editField{label: "tokenEnv", value: &p.TokenEnv}, editField{label: "tokenFile", value: &p.TokenFile})
+	} else if p.AuthMode == "sso" {
+		fields = append(fields, editField{label: "fallbackKubeContext", value: &p.FallbackKubeContext})
 	}
 	return append(fields, []editField{
 		{label: "webURL", value: &p.WebURL},
@@ -120,6 +122,8 @@ func (f editField) display(global bool) string {
 		switch {
 		case f.label == "authMode":
 			return "token"
+		case f.label == "fallbackKubeContext":
+			return "(off)"
 		case f.label == "currentProfile":
 			return "(none)"
 		case f.label == "refreshInterval":
@@ -251,6 +255,9 @@ func (e *profileEdit) saveCosmetic(m *Model) (tea.Msg, error) {
 
 func (e *profileEdit) save(m *Model) (tea.Msg, error) {
 	p := e.profile
+	if p.AuthMode != "sso" {
+		p.FallbackKubeContext = ""
+	}
 	p.RemotePort = 0
 	if port := strings.TrimSpace(e.port); port != "" {
 		n, err := strconv.Atoi(port)

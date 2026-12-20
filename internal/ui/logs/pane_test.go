@@ -57,6 +57,24 @@ func TestNoticeOnlyWhileEmpty(t *testing.T) {
 	}
 }
 
+func TestLogSourceInTitle(t *testing.T) {
+	m := testModel(t)
+	m.ApplyRecords([]core.LogRecord{rec("from Argo")})
+	if got := m.PaneTitle(); got != "Logs wf-1" {
+		t.Fatal(got)
+	}
+	r := rec("from Kubernetes")
+	r.KubeContext = "personal"
+	m.ApplyRecords([]core.LogRecord{r})
+	cached := testModel(t)
+	cached.RestoreTranscript(m.SnapshotTranscript())
+	for _, pane := range []*Model{m, cached} {
+		if got := pane.PaneTitle(); got != "Logs wf-1 · kubectl personal" {
+			t.Errorf("log title = %q", got)
+		}
+	}
+}
+
 // The pane's own annotations, the stream header and the retention count,
 // are muted so the log lines read first. A skin changes colour only: the
 // text is the plain pane's exactly, and a log line's text is never

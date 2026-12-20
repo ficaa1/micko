@@ -3,8 +3,6 @@ package argo
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -60,7 +58,6 @@ type wireEvent struct {
 // reconnects. A server that has no event stream (404, 501) ends it with a
 // WatchUnsupported error, so the caller can say so instead of retrying.
 func (c *Client) WatchEvents(ctx context.Context, req core.EventWatchRequest, cb func(core.Event) error) error {
-	path := "/api/v1/stream/events/" + url.PathEscape(req.Namespace)
 	query := url.Values{}
 	if req.FieldSelector != "" {
 		query.Set("listOptions.fieldSelector", req.FieldSelector)
@@ -68,17 +65,7 @@ func (c *Client) WatchEvents(ctx context.Context, req core.EventWatchRequest, cb
 	if req.ResourceVersion != "" {
 		query.Set("listOptions.resourceVersion", req.ResourceVersion)
 	}
-	body, err := c.openWatch(ctx, endpointEvents, path, query, req.ResourceVersion)
-	if err != nil {
-		var we *core.WatchError
-		if ae := core.AsAPIError(err); ae != nil && errors.As(err, &we) &&
-			(ae.Status == http.StatusNotFound || ae.Status == http.StatusNotImplemented) {
-			we.Kind = core.WatchUnsupported
-		}
-		return err
-	}
-	defer drainAndClose(body)
-	return readWatchStream(ctx, body, req.ResourceVersion, true, func(typ string, object json.RawMessage, lastRV string) (string, error) {
+	return c.watch(ctx, endpointEvents, req.Namespace, query, func(typ string, object json.RawMessage, lastRV string) (string, error) {
 		ev, err := decodeEvent(object)
 		if err != nil {
 			return "", core.NewWatchError(core.WatchProtocol, "event object is invalid", lastRV, err)

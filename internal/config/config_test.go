@@ -267,6 +267,34 @@ func TestLoadLayers(t *testing.T) {
 	}
 }
 
+// Kubernetes reads require SSO and an explicit fallback context.
+func TestSSOReadFallback(t *testing.T) {
+	sso := strings.Replace(yamlOneProfile, "tokenEnv: MICKO_TOKEN", "authMode: sso", 1)
+	forward := sso + "    kubeContext: tunnel\n    service: argo-server\n    remotePort: 2746\n"
+	const fallback = "    fallbackKubeContext: personal\n"
+	for _, c := range []struct {
+		name, data       string
+		opts             Options
+		target, fallback string
+	}{
+		{"forward alone", forward, Options{}, "tunnel", ""},
+		{"separate contexts", forward + fallback, Options{}, "tunnel", "personal"},
+		{"blank context", forward + "    fallbackKubeContext: '   '\n", Options{}, "tunnel", ""},
+		{"direct URL", sso + fallback, Options{}, "", "personal"},
+		{"auth override", forward + fallback, Options{AuthMode: "server"}, "tunnel", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Load([]byte(c.data), c.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Target.Context != c.target || got.FallbackKubeContext != c.fallback {
+				t.Fatalf("contexts = %q for forward, %q for fallback, want %q and %q", got.Target.Context, got.FallbackKubeContext, c.target, c.fallback)
+			}
+		})
+	}
+}
+
 // Invalid profile and credential inputs fail before a session starts.
 func TestLoadRejectedInputs(t *testing.T) {
 	cases := []struct {

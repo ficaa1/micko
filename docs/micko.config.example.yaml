@@ -74,3 +74,5 @@ profiles:
     # Run micko login --profile browser-login, or use :login in the TUI.
     # A forwarded profile needs the browser-facing address here.
     # webURL: https://workflows.example.com/argo
+    # Optional. Use this context on the same cluster for reads denied by Argo.
+    # fallbackKubeContext: my-personal-context

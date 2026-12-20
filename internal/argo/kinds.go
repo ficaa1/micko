@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -26,7 +25,7 @@ const kindMaxPages = 100
 // listPages collects a paged list from path. decode reads one page body and
 // returns its continuation token. A namespaced path whose namespace segment
 // is empty lists every namespace; the caller checks the server's scope first.
-func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, decode func(body []byte) (string, error)) error {
+func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, fallback kubeRead, decode func(body []byte) (string, error)) error {
 	cont := ""
 	for pages := 0; ; pages++ {
 		if pages >= kindMaxPages {
@@ -37,7 +36,7 @@ func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, 
 		if cont != "" {
 			query.Set("listOptions.continue", cont)
 		}
-		body, err := c.getBody(ctx, ep, path, query)
+		body, err := c.readResource(ctx, ep, path, query, &fallback)
 		if err != nil {
 			return err
 		}
@@ -50,34 +49,6 @@ func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, 
 		}
 		cont = next
 	}
-}
-
-// getBody performs one bounded GET and returns the body of a 200 answer. Every
-// other answer, and a login page served as 200, becomes a typed error.
-func (c *Client) getBody(ctx context.Context, ep endpoint, path string, query url.Values) ([]byte, error) {
-	req, err := c.newRequest(ctx, path, query)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.do(ctx, req, ep)
-	if err != nil {
-		return nil, err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if len(body) == 0 {
-		return nil, core.ErrProtocalf("GET %s: empty response body", path)
-	}
-	if isHTMLBody(body, resp) {
-		return nil, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
-	}
-	return body, nil
 }
 
 // kindListEnvelope is the list shape every kind shares: continuation in the

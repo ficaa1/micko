@@ -62,21 +62,21 @@ func (c *Client) ListWorkflowTemplates(ctx context.Context, namespace string) ([
 			return nil, err
 		}
 	}
-	return c.listTemplates(ctx, endpointTemplates, kindPath(templatePathPrefix, namespace), "workflow template list")
+	fallback := kubeRead{resource: "workflowtemplates", namespace: namespace}
+	return c.listTemplates(ctx, endpointTemplates, kindPath(templatePathPrefix, namespace), "workflow template list", fallback)
 }
 
-// ListClusterWorkflowTemplates implements core.ClusterTemplateLister. A
-// server started for one managed namespace may not serve cluster templates;
-// its answer is shown as it comes.
+// ListClusterWorkflowTemplates implements core.ClusterTemplateLister.
 func (c *Client) ListClusterWorkflowTemplates(ctx context.Context) ([]core.WorkflowTemplate, error) {
 	ctx, cancel := c.withUnaryDeadline(ctx)
 	defer cancel()
-	return c.listTemplates(ctx, endpointClusterTemplates, clusterTemplatePath, "cluster workflow template list")
+	fallback := kubeRead{resource: "clusterworkflowtemplates"}
+	return c.listTemplates(ctx, endpointClusterTemplates, clusterTemplatePath, "cluster workflow template list", fallback)
 }
 
-func (c *Client) listTemplates(ctx context.Context, ep endpoint, path, what string) ([]core.WorkflowTemplate, error) {
+func (c *Client) listTemplates(ctx context.Context, ep endpoint, path, what string, fallback kubeRead) ([]core.WorkflowTemplate, error) {
 	var out []core.WorkflowTemplate
-	err := c.listPages(ctx, ep, path, what, func(body []byte) (string, error) {
+	err := c.listPages(ctx, ep, path, what, fallback, func(body []byte) (string, error) {
 		var env kindListEnvelope
 		if err := json.Unmarshal(body, &env); err != nil {
 			return "", err

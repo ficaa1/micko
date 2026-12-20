@@ -181,7 +181,13 @@ func TestLowercasePDoesNotOpenTheProfilePicker(t *testing.T) {
 func TestSwitchProfileStartsAConnectionGeneration(t *testing.T) {
 	conn := &fakeConnector{}
 	m := profileRoot(t, conn)
-	m.Adopt(mustConnect(t, conn, "dev"))
+	dev := mustConnect(t, conn, "dev")
+	dev.FallbackKubeContext = "personal"
+	m.Adopt(dev)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	if !strings.Contains(screen(m), "kube fallback: personal") {
+		t.Error("missing the configured fallback context")
+	}
 	gen := m.connGen
 	m.listState = listState{items: []core.Summary{workflowFixture("wf").Summary}}
 	m.route = RouteDetail
@@ -220,6 +226,9 @@ func TestSwitchProfileStartsAConnectionGeneration(t *testing.T) {
 	}
 	if m.deps.namespace != "prod-ns" {
 		t.Errorf("namespace = %q, want the new profile's", m.deps.namespace)
+	}
+	if strings.Contains(screen(m), "kube fallback") {
+		t.Error("the previous fallback context survived a switch")
 	}
 	if m.actionOpts.Server != "https://prod.example.com" {
 		t.Errorf("server label = %q, want the new profile's", m.actionOpts.Server)

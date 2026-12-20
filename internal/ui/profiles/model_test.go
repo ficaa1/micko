@@ -283,6 +283,10 @@ func TestEditProfile(t *testing.T) {
 				t.Fatal("cycling away from token kept its credential fields")
 			}
 			keys(m, "right space")
+			if !strings.Contains(body(m), "fallbackKubeContext") || !strings.Contains(body(m), "(off)") {
+				t.Fatalf("SSO read fallback should default to off: %s", body(m))
+			}
+			keys(m, "j enter personal enter")
 			keys(m, "j enter")
 			m.Update(tea.PasteMsg{Content: "https://argo.test"})
 			keys(m, "enter j j enter ctrl+u n e w backspace w enter")
@@ -319,7 +323,11 @@ func TestEditProfile(t *testing.T) {
 			if !reflect.DeepEqual(got, []tea.Msg{EditedMsg{OldProfile: "prod", Profile: "stage"}}) || m.Selected() != "stage" || !strings.Contains(body(m), "ns=new") {
 				t.Fatalf("saved picker: %v, %s", got, body(m))
 			}
-			want := config.Profile{AuthMode: "sso", Namespace: "new", WebURL: "https://argo.test", Namespaces: []string{"x", "y"}, RemotePort: 2746, InsecureSkipTLSVerify: true, Skin: "nord", RedactValues: &show, PipeCommand: "jq ."}
+			want := config.Profile{
+				AuthMode: "sso", FallbackKubeContext: "personal", Namespace: "new", WebURL: "https://argo.test",
+				Namespaces: []string{"x", "y"}, RemotePort: 2746, InsecureSkipTLSVerify: true,
+				Skin: "nord", RedactValues: &show, PipeCommand: "jq .",
+			}
 			if !reflect.DeepEqual(store.profile, want) {
 				t.Fatalf("stored profile = %+v, want %+v", store.profile, want)
 			}
@@ -333,6 +341,14 @@ func TestEditProfile(t *testing.T) {
 			store.err = nil
 			if store.profile.AuthMode != "sso" || m.edit != nil || !m.IsOpen() {
 				t.Fatal("second esc did not discard failed changes")
+			}
+			keys(m, "e j left")
+			if strings.Contains(body(m), "fallbackKubeContext") {
+				t.Fatal("kube profile still offers the SSO fallback context")
+			}
+			keys(m, "esc")
+			if store.profile.AuthMode != "kube" || store.profile.FallbackKubeContext != "" {
+				t.Fatal("switching away from SSO kept the fallback context")
 			}
 		})
 	}

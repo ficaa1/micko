@@ -16,11 +16,12 @@ import (
 type Connection struct {
 	Reader core.Reader
 	// The profile's display values, replaced wholesale on a switch.
-	Profile   string
-	Server    string
-	Namespace string
-	WebURL    string
-	SSO       *auth.SSO
+	Profile             string
+	Server              string
+	Namespace           string
+	WebURL              string
+	SSO                 *auth.SSO
+	FallbackKubeContext string
 	// EnableSSO switches a non-SSO connection to SSO after a token is saved and
 	// updates the profile on disk. Nil when the connection already uses SSO.
 	EnableSSO   func() error

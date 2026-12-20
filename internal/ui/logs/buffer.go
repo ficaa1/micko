@@ -44,7 +44,8 @@ const markerTruncated = " …[truncated]"
 
 // Transcript is a snapshot of the retained log lines, markers and counters.
 type Transcript struct {
-	buf []entry
+	buf         []entry
+	kubeContext string
 
 	bytes   int // text bytes across retained log lines only
 	pushed  int64
@@ -109,6 +110,7 @@ func (b *buffer) Push(r core.LogRecord) bool {
 		truncated = true
 	}
 	b.mu.Lock()
+	b.kubeContext = r.KubeContext
 	b.pushed++
 	b.pushEntry(entry{kind: logEntryKind, line: logLine{
 		SourceTime: r.SourceTime,

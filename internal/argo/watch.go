@@ -57,7 +57,6 @@ var watchFields = strings.Join([]string{
 // Watch implements the Argo workflow-events stream. It emits accepted events
 // serially and never retries, reconnects, or relists.
 func (c *Client) Watch(ctx context.Context, req core.WatchRequest, cb func(core.WatchEvent) error) error {
-	path := "/api/v1/workflow-events/" + url.PathEscape(req.Namespace)
 	query := url.Values{}
 	query.Set("fields", watchFields)
 	if req.ResourceVersion != "" {
@@ -66,12 +65,7 @@ func (c *Client) Watch(ctx context.Context, req core.WatchRequest, cb func(core.
 	if req.LabelSelector != "" {
 		query.Set("listOptions.labelSelector", req.LabelSelector)
 	}
-	body, err := c.openWatch(ctx, endpointWatch, path, query, req.ResourceVersion)
-	if err != nil {
-		return err
-	}
-	defer drainAndClose(body)
-	return readWatchStream(ctx, body, req.ResourceVersion, false, func(typ string, object json.RawMessage, lastRV string) (string, error) {
+	return c.watch(ctx, endpointWatch, req.Namespace, query, func(typ string, object json.RawMessage, lastRV string) (string, error) {
 		wf, err := decodeRawWorkflow(object)
 		if err != nil {
 			return "", core.NewWatchError(core.WatchProtocol, "watch workflow object is invalid", lastRV, err)
@@ -84,24 +78,79 @@ func (c *Client) Watch(ctx context.Context, req core.WatchRequest, cb func(core.
 	})
 }
 
-// openWatch starts a gateway watch stream and returns its body. A transport
-// failure and an HTTP error both come back as a *core.WatchError that keeps
-// lastRV and, where one applies, the APIError the status maps to.
-func (c *Client) openWatch(ctx context.Context, ep endpoint, path string, query url.Values, lastRV string) (io.ReadCloser, error) {
+type watchHandler func(typ string, object json.RawMessage, lastRV string) (string, error)
+
+func (c *Client) watch(ctx context.Context, ep endpoint, namespace string, query url.Values, onObject watchHandler) error {
+	prefix, resource := "/api/v1/workflow-events/", "workflows"
+	if ep == endpointEvents {
+		prefix, resource = "/api/v1/stream/events/", "events"
+	}
+	path := prefix + url.PathEscape(namespace)
+	lastRV := query.Get("listOptions.resourceVersion")
 	httpReq, err := c.newRequest(ctx, path, query)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	resp, err := c.do(ctx, httpReq, ep)
 	if err != nil {
-		return nil, watchTransportError(ctx, lastRV, err)
+		return watchTransportError(ctx, lastRV, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		defer drainAndClose(resp.Body)
-		ae := mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-		return nil, classifyWatchHTTP(lastRV, ae)
+		if !accessDenied(resp.StatusCode) || c.kube == nil {
+			defer drainAndClose(resp.Body)
+			ae := mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
+			return classifyWatchHTTP(ep, lastRV, ae)
+		}
+	} else {
+		delivered := false
+		err = readWatchStream(ctx, resp.Body, lastRV, ep == endpointEvents, func(typ string, object json.RawMessage, rv string) (string, error) {
+			delivered = true
+			return onObject(typ, object, rv)
+		})
+		if delivered || c.kube == nil || !inBandAccessDenied(err) {
+			_ = resp.Body.Close()
+			return err
+		}
 	}
-	return resp.Body, nil
+	_ = resp.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	opts := kubeQuery(query)
+	opts.Set("watch", "true")
+	if ep == endpointEvents && lastRV == "" {
+		// Start with the events that already exist in the namespace.
+		opts.Set("resourceVersion", "0")
+	}
+	target, err := kubePath(resource, namespace, "", opts)
+	if err != nil {
+		return err
+	}
+	return c.watchKube(ctx, target, lastRV, onObject)
+}
+
+func (c *Client) watchKube(ctx context.Context, target, lastRV string, onObject watchHandler) error {
+	var readErr error
+	err := c.kube.Stream(ctx, target, func(r io.Reader) error {
+		readErr = readWatchStream(ctx, r, lastRV, false, onObject)
+		return readErr
+	})
+	// kubectl can report a failed request after the parser reaches EOF.
+	if readErr != nil {
+		ended, ok := readErr.(*core.WatchError)
+		if !ok || ended.Err != io.EOF {
+			return err
+		}
+		lastRV = ended.LastResourceVersion
+	}
+	if ae, ok := err.(*core.APIError); ok {
+		return core.NewWatchError(core.WatchEnded, ae.Message, lastRV, ae)
+	}
+	if we, ok := err.(*core.WatchError); ok && we.LastResourceVersion == "" {
+		we.LastResourceVersion = lastRV
+	}
+	return err
 }
 
 // readWatchStream reads one gateway watch stream until it ends: JSON lines
@@ -114,8 +163,7 @@ func (c *Client) openWatch(ctx context.Context, ep endpoint, path string, query 
 // is the object itself rather than a {type, object} pair, which is how the
 // Kubernetes event stream sends its events. A clean end of the body is
 // WatchEnded: the stream stopping says nothing about what happened next.
-func readWatchStream(ctx context.Context, body io.Reader, lastRV string, bareResult bool,
-	onObject func(typ string, object json.RawMessage, lastRV string) (string, error)) error {
+func readWatchStream(ctx context.Context, body io.Reader, lastRV string, bareResult bool, onObject watchHandler) error {
 	reader := bufio.NewReaderSize(body, 64*1024)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -237,6 +285,9 @@ func classifyWatchChunk(ec *errorChunk, lastRV string) error {
 	if code == 0 && ec.GrpcCode != 0 {
 		code = grpcHTTPStatus(int(ec.GrpcCode))
 	}
+	if code == 0 && ec.GrpcCodeAlt != 0 {
+		code = grpcHTTPStatus(int(ec.GrpcCodeAlt))
+	}
 	return classifyWatchStatus(code, ec.Message, lastRV)
 }
 
@@ -262,7 +313,7 @@ func classifyWatchStatus(status int, message, lastRV string) error {
 	return core.NewWatchError(kind, redactMessage(message), lastRV, nil)
 }
 
-func classifyWatchHTTP(lastRV string, ae *core.APIError) error {
+func classifyWatchHTTP(ep endpoint, lastRV string, ae *core.APIError) error {
 	if ae == nil {
 		return core.NewWatchError(core.WatchProtocol, "watch request failed", lastRV, nil)
 	}
@@ -270,7 +321,7 @@ func classifyWatchHTTP(lastRV string, ae *core.APIError) error {
 	if ae.Status == http.StatusGone || ae.Status == http.StatusConflict {
 		kind = core.WatchExpired
 	}
-	if ae.Status == http.StatusNotImplemented {
+	if ae.Status == http.StatusNotImplemented || (ep == endpointEvents && ae.Status == http.StatusNotFound) {
 		kind = core.WatchUnsupported
 	}
 	return core.NewWatchError(kind, ae.Message, lastRV, ae)

@@ -1,0 +1,70 @@
+package argo
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/ficaa1/micko/internal/core"
+)
+
+// Kubernetes reads from one explicitly selected kubeconfig context.
+type Kubernetes interface {
+	ContextName() string
+	Get(context.Context, string) ([]byte, error)
+	Stream(context.Context, string, func(io.Reader) error) error
+}
+
+func accessDenied(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
+}
+
+// A proxy login page has a synthetic 401. Only a stream error has status zero.
+func inBandAccessDenied(err error) bool {
+	ae := core.AsAPIError(err)
+	return ae != nil && ae.Status == 0 && (ae.Kind == core.ErrUnauthenticated || ae.Kind == core.ErrForbidden)
+}
+
+func kubeQuery(query url.Values) url.Values {
+	q := url.Values{}
+	for key, values := range query {
+		if k, ok := strings.CutPrefix(key, "listOptions."); ok {
+			q[k] = values
+		}
+	}
+	return q
+}
+
+var kubeName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+
+func kubePath(resource, namespace, name string, query url.Values) (string, error) {
+	var path string
+	switch resource {
+	case "pods", "events", "namespaces":
+		path = "/api/v1"
+	case "workflows", "cronworkflows", "workflowtemplates", "clusterworkflowtemplates":
+		path = "/apis/argoproj.io/v1alpha1"
+	default:
+		return "", core.ErrInvalidf("unsupported Kubernetes resource")
+	}
+	if namespace != "" {
+		if !kubeName.MatchString(namespace) {
+			return "", core.ErrInvalidf("invalid Kubernetes namespace")
+		}
+		path += "/namespaces/" + namespace
+	}
+	path += "/" + resource
+	if name != "" {
+		if !kubeName.MatchString(name) {
+			return "", core.ErrInvalidf("invalid Kubernetes resource name")
+		}
+		path += "/" + name
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return path, nil
+}

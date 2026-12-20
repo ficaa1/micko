@@ -46,6 +46,8 @@ type Profile struct {
 	TokenEnv         string `yaml:"tokenEnv,omitempty"`
 	TokenFile        string `yaml:"tokenFile,omitempty"`
 	CAFile           string `yaml:"caFile,omitempty"`
+	// FallbackKubeContext is independent of the context used for port forwarding.
+	FallbackKubeContext string `yaml:"fallbackKubeContext,omitempty"`
 	// InsecureSkipTLSVerify accepts the Argo Server's self-signed certificate.
 	// It is allowed only on a forwarded profile, whose traffic runs through the
 	// Kubernetes API tunnel to loopback.
@@ -216,6 +218,7 @@ type Config struct {
 	ProfileSkin, ProfileRedact bool
 	AuthMode                   string
 	SSO                        *auth.SSO
+	FallbackKubeContext        string
 	TokenEnv                   string
 	TokenFile                  string
 	CAFile                     string
@@ -384,6 +387,7 @@ func Load(cfgData []byte, opts Options) (Config, error) {
 			return Config{}, fmt.Errorf("config: %w", err)
 		}
 		cfg.SSO = login
+		cfg.FallbackKubeContext = strings.TrimSpace(prof.FallbackKubeContext)
 	}
 	if err := validateTokenSource(cfg.TokenEnv, cfg.TokenFile); err != nil {
 		return Config{}, err

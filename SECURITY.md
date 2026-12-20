@@ -17,9 +17,12 @@ Fixes go into the latest release.
   a log. Startup errors name the missing
   setting, never its value. Keep literal tokens out of command lines and
   committed configs.
-- micko connects only to the Argo Server in your profile. With port-forward
-  it runs `kubectl port-forward` against your kubeconfig context and stops
-  it on exit.
+- micko uses the Argo Server in your profile. With port-forward it runs
+  `kubectl port-forward` against your kubeconfig context and stops it on exit.
+- On SSO profiles, setting `fallbackKubeContext` allows `kubectl` to read
+  live resources directly from Kubernetes when Argo denies access. Pick a
+  context for the same cluster and check its permissions. These credentials
+  stay with `kubectl`. Actions and their identity checks always use SSO.
 - HTTPS certificates are verified. `caFile` adds a private CA, and
   `insecureSkipTLSVerify: true` or `--insecure-skip-tls-verify` turns
   verification off. Plain HTTP is allowed when configured, and redirects

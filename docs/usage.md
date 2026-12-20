@@ -100,6 +100,50 @@ HTTPS verifies certificates; `caFile` or `--ca-file` selects a PEM CA bundle, an
 off. Plain HTTP is allowed when configured, and redirects are rejected. Never
 put a literal token in a command line or a committed config.
 
+#### Kubernetes read fallback
+
+If Argo denies a read that your Kubernetes user can perform, set
+`fallbackKubeContext` on the SSO profile. In micko, press `P`, select the
+profile, press `e` and edit the field under `authMode`. Or add it to the
+profile in your config file.
+
+```yaml
+profiles:
+  prod:
+    server: https://argo.example.com
+    namespace: workflows
+    authMode: sso
+    fallbackKubeContext: my-personal-context
+```
+
+Choose a context for **the same cluster**. Run `kubectl config get-contexts -o name`
+to see the names. The fallback uses that exact context, independently of
+the current context and the profile's port-forward `kubeContext`. Clear
+`fallbackKubeContext` to turn it off. The header shows the configured context.
+
+micko asks Argo first. On HTTP 401 or 403, or an equivalent denial before
+a stream delivers data, it uses `kubectl` to read directly from Kubernetes.
+Your Kubernetes permissions determine which reads succeed.
+
+| View | Kubernetes access used |
+| --- | --- |
+| Workflows, details and watched runs | `list`, `get` or `watch` on `workflows.argoproj.io` |
+| Logs and Explain | `get` on `pods` for one pod or `list` on `pods` for a workflow, plus `get` on `pods/log` |
+| Events and Explain | `watch` on `events` |
+| Cron workflows and templates | `list` on `cronworkflows`, `workflowtemplates` or `clusterworkflowtemplates` in the `argoproj.io` group |
+| Namespace picker | `list` on `namespaces` |
+
+The log pane names the context when it receives Kubernetes logs. micko
+checks each pod's workflow owner and UID. It can follow up to five live
+pods at once. For larger runs, open an individual pod or refresh after
+the run finishes. Kubernetes cannot recover deleted pods, the Argo archive,
+or node data stored only in Argo's database.
+
+Actions, including their identity checks and read-back, always use Argo
+with SSO. A missing login, an empty response or a connection failure does
+not trigger fallback. A 401 can also mean your SSO token expired. Press
+`Ctrl+L` to sign in again even if Kubernetes reads still work.
+
 ## Features
 
 ### The workflow list

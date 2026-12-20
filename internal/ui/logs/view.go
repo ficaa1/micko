@@ -303,8 +303,15 @@ func (m *Model) windowAt() ([]row, int, int) {
 	return m.rows[top : bottom+1], top, 0
 }
 
-// PaneTitle is the shell border title: the sanitized workflow name.
-func (m *Model) PaneTitle() string { return "Logs " + shared.Sanitize(m.ref.Name) }
+func (m *Model) PaneTitle() string {
+	title := "Logs " + shared.Sanitize(m.ref.Name)
+	m.buf.mu.Lock()
+	defer m.buf.mu.Unlock()
+	if m.buf.kubeContext != "" {
+		title += " · kubectl " + shared.Sanitize(m.buf.kubeContext)
+	}
+	return title
+}
 
 // Hints is the log key contract, mirrored by the `?` overlay.
 func (m *Model) Hints() string { return m.footerView() }

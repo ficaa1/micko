@@ -49,13 +49,15 @@ there. The pages workflow builds and publishes it with the site.
 
 The app uses Bubble Tea v2 and a standard-library HTTP adapter for Argo's REST
 API. It has no generated Argo SDK or in-process Kubernetes client. Kubernetes
-access for managed forwarding goes through `kubectl`.
+access for managed forwarding and optional SSO read fallback goes through
+`kubectl`.
 
 | Package | Responsibility |
 | --- | --- |
 | `cmd/micko` | Flags, config, connection setup and process lifecycle |
 | `internal/config`, `internal/setup` | Profile validation, guided creation and YAML-preserving persistence |
 | `internal/session`, `internal/portforward` | Connection ownership, bounded read-only checks and port-forward recovery |
+| `internal/kube` | Kubeconfig discovery, client credentials and read-only Kubernetes API access through `kubectl` |
 | `internal/core` | Reader, Watcher and Actioner interfaces, the optional listers of the other kinds and the archive; workflow, cron workflow and template types and errors |
 | `internal/cronexpr` | The controller's cron dialect: parsing and next run times in a time zone |
 | `internal/argo` | REST transport, pagination, watch/log parsing, pod resolution and mutations |
@@ -111,6 +113,10 @@ live in [ci.yml](../.github/workflows/ci.yml).
 - Watch and log parsers accept JSON-lines and SSE envelopes, including in-band
   errors after HTTP 200. Stream cancellation is distinct from transport failure.
   Watch recovery belongs to the app; expired resource versions require a relist.
+- With `fallbackKubeContext` on an SSO profile, a denied read can use
+  `kubectl get --raw` for the corresponding live resource. A paginated read
+  keeps the source that issued its first continuation. A stream can switch
+  only before its first record. Action checks stay with the writer.
 - Resume, Suspend, Retry, Resubmit, Stop and Terminate use the PUT
   `/api/v1/workflows/{namespace}/{name}/{action}` endpoints; Delete uses
   DELETE `/api/v1/workflows/{namespace}/{name}` with no body. The server builds
