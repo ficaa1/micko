@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+// ErrResponseTooLarge allows a list reader to retry with a smaller page.
+var ErrResponseTooLarge = errors.New("response too large")
+
+// ErrKubeAccess distinguishes a fallback context's denial from an Argo login failure.
+var ErrKubeAccess = errors.New("Kubernetes access denied")
+
 // ErrorKind classifies a server or transport failure for UI state selection.
 type ErrorKind string
 
@@ -73,6 +79,14 @@ func NewAPIError(kind ErrorKind, status int, message string) *APIError {
 // WrapAPIError attaches a cause; the cause is never printed by Error().
 func WrapAPIError(kind ErrorKind, status int, message string, cause error) *APIError {
 	return &APIError{Kind: kind, Status: status, Message: message, Err: cause}
+}
+
+func KubeAccessError(kind ErrorKind) *APIError {
+	message := "check the fallback kube context's permissions"
+	if kind == ErrUnauthenticated {
+		message = "sign in to the fallback kube context"
+	}
+	return WrapAPIError(kind, 0, message, ErrKubeAccess)
 }
 
 // KindOf maps an HTTP status to its ErrorKind.

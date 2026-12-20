@@ -102,10 +102,16 @@ put a literal token in a command line or a committed config.
 
 #### Kubernetes read fallback
 
-If Argo denies a read that your Kubernetes user can perform, set
-`fallbackKubeContext` on the SSO profile. In micko, press `P`, select the
-profile, press `e` and edit the field under `authMode`. Or add it to the
-profile in your config file.
+If Argo denies a read that your Kubernetes user can perform, you can
+choose a fallback context for that SSO profile. It starts off.
+
+1. Press `P`, select the profile, and press `e`.
+2. Move to `fallbackKubeContext` under `authMode` and press Enter.
+3. Type to filter the list. Use ↑/↓ to select a context for **the same
+   cluster** and press Enter. You can also paste a name or choose `(off)`.
+4. Press Esc to save the profile. Esc inside the context list cancels the choice.
+
+You can also set the context in your config file.
 
 ```yaml
 profiles:
@@ -116,14 +122,15 @@ profiles:
     fallbackKubeContext: my-personal-context
 ```
 
-Choose a context for **the same cluster**. Run `kubectl config get-contexts -o name`
-to see the names. The fallback uses that exact context, independently of
-the current context and the profile's port-forward `kubeContext`. Clear
-`fallbackKubeContext` to turn it off. The header shows the configured context.
+The fallback uses that exact context, independently of the current
+context and the profile's port-forward `kubeContext`. Switching profiles
+switches the fallback too. Clear `fallbackKubeContext` to turn it off.
 
 micko asks Argo first. On HTTP 401 or 403, or an equivalent denial before
 a stream delivers data, it uses `kubectl` to read directly from Kubernetes.
-Your Kubernetes permissions determine which reads succeed.
+Your Kubernetes permissions determine which reads succeed. Look for the
+context in the header when a view uses Kubernetes, or in the log pane's title
+when Kubernetes delivers log lines.
 
 | View | Kubernetes access used |
 | --- | --- |
@@ -133,11 +140,12 @@ Your Kubernetes permissions determine which reads succeed.
 | Cron workflows and templates | `list` on `cronworkflows`, `workflowtemplates` or `clusterworkflowtemplates` in the `argoproj.io` group |
 | Namespace picker | `list` on `namespaces` |
 
-The log pane names the context when it receives Kubernetes logs. micko
-checks each pod's workflow owner and UID. It can follow up to five live
-pods at once. For larger runs, open an individual pod or refresh after
-the run finishes. Kubernetes cannot recover deleted pods, the Argo archive,
-or node data stored only in Argo's database.
+micko checks each pod's workflow owner and UID. You can follow the whole
+workflow, including pods that start later. It streams up to five pods
+continuously and checks the rest for new lines every five seconds, in
+batches. Open a single pod for continuous updates from that pod. If a
+pod disappears, the other pods keep streaming. Kubernetes cannot recover
+deleted pods, the Argo archive, or node data stored only in Argo's database.
 
 Actions, including their identity checks and read-back, always use Argo
 with SSO. A missing login, an empty response or a connection failure does
@@ -490,7 +498,8 @@ the floor.
   namespace. The server's permissions always decide what an action may do.
 - When the connection drops, a stale banner keeps the last data on screen
   while micko recovers.
-- The list collects at most 5,000 workflows, in the all-namespaces view too.
+- Large live workflow lists load in pages. The all-namespaces view can take
+  longer and use more memory than a single namespace.
 - Parameter and output values are shown. Set `redactValues: true` in the
   config or on a profile, or pass `--redact-values`, to hide them until `v`.
   Logs, copied text and pipe output can still contain sensitive data.

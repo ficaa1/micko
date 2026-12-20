@@ -30,6 +30,12 @@ func TestMain(m *testing.M) {
 			fmt.Print(workflowPod("one", "run"))
 		case podsPath + "/other":
 			fmt.Print(workflowPod("other", "previous"))
+		case podsPath + "/expired":
+			fmt.Fprintln(os.Stderr, "error: You must be logged in to the server (Unauthorized): private plugin error")
+			os.Exit(1)
+		case podsPath + "/denied":
+			fmt.Fprintln(os.Stderr, "Error from server (Forbidden): private plugin error")
+			os.Exit(1)
 		case podsPath + "?labelSelector=workflows.argoproj.io%2Fworkflow%3Dbuild&limit=100":
 			fmt.Print(`{"items":[` + workflowPod("one", "run") + "," + workflowPod("other", "previous") + "," + workflowPod("two", "run") + `]}`)
 		case podsPath + "/one/log?container=main&timestamps=true", podsPath + "/two/log?container=main&timestamps=true", podsPath + "/one/log?container=main&follow=true&timestamps=true":
@@ -91,12 +97,15 @@ func TestSSOLogFallback(t *testing.T) {
 		optOut, follow bool
 		want           []string
 		kind           core.ErrorKind
+		kubeAccess     bool
 	}{
 		{name: "off by default", pod: "one", optOut: true, kind: core.ErrUnauthenticated},
 		{name: "single pod", pod: "one", want: []string{"one"}},
 		{name: "all owned pods", want: []string{"one", "two"}},
 		{name: "different run", pod: "other", follow: true, kind: core.ErrNotFound},
 		{name: "unknown pod", pod: "missing", kind: core.ErrUnavailable},
+		{name: "kube login expired", pod: "expired", kind: core.ErrUnauthenticated, kubeAccess: true},
+		{name: "kube forbidden", pod: "denied", kind: core.ErrForbidden, kubeAccess: true},
 		{name: "invalid pod", pod: "../secrets", kind: core.ErrInvalid},
 		{name: "callback stops follow", pod: "one", follow: true, want: []string{"one"}},
 	} {
@@ -142,6 +151,9 @@ func TestSSOLogFallback(t *testing.T) {
 			if tc.kind != "" {
 				if ae := core.AsAPIError(err); ae == nil || ae.Kind != tc.kind {
 					t.Fatalf("error %v, want %v", err, tc.kind)
+				}
+				if got := errors.Is(err, core.ErrKubeAccess); got != tc.kubeAccess {
+					t.Errorf("Kubernetes access error = %v, want %v", got, tc.kubeAccess)
 				}
 			} else if tc.follow && err != stop || !tc.follow && err != nil {
 				t.Fatalf("unexpected stream result %v", err)

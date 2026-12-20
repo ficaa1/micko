@@ -74,9 +74,9 @@ live in [ci.yml](../.github/workflows/ci.yml).
 - Workflow identity includes namespace, name and UID. Detail requests pass the
   selected UID; mutations perform an identity preflight but cannot impose a
   server-side UID precondition on name-addressed action endpoints.
-- Continuation tokens and resource versions are opaque. The app rejects stale
-  async responses and marks incomplete snapshots rather than silently treating
-  them as complete.
+- Continuation tokens and resource versions are opaque. Live lists follow
+  continuations until the server finishes. A repeated token fails the refresh
+  and the app keeps its last good snapshot.
 - List and detail use `/api/v1/workflows/{namespace}` and its `/{name}` child.
   Watch uses `/api/v1/workflow-events/{namespace}`. Logs use workflow or pod
   `/log` endpoints. Configured base paths are preserved.
@@ -115,8 +115,12 @@ live in [ci.yml](../.github/workflows/ci.yml).
   Watch recovery belongs to the app; expired resource versions require a relist.
 - With `fallbackKubeContext` on an SSO profile, a denied read can use
   `kubectl get --raw` for the corresponding live resource. A paginated read
-  keeps the source that issued its first continuation. A stream can switch
-  only before its first record. Action checks stay with the writer.
+  keeps the source that issued its first continuation. Oversized Kubernetes
+  pages retry with a smaller batch. A stream can switch only before its first
+  record. Action checks stay with the writer.
+- Workflow logs use separate pools for continuous streams and finite reads.
+  A pod without a free stream slot resumes on the next poll using its last
+  timestamp and the number of lines already delivered at that timestamp.
 - Resume, Suspend, Retry, Resubmit, Stop and Terminate use the PUT
   `/api/v1/workflows/{namespace}/{name}/{action}` endpoints; Delete uses
   DELETE `/api/v1/workflows/{namespace}/{name}` with no body. The server builds

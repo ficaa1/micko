@@ -123,6 +123,9 @@ func hitRowIndex(hits []int, hitLogIdx []int) []int {
 // must agree with what BodyLines actually emits.
 func (m *Model) viewRows() int {
 	h := m.height - chromeRows
+	if text := m.errorView(); text != "" {
+		h -= strings.Count(text, "\n") + 1
+	}
 	if m.searchOn || m.contextOn || m.pipeOn {
 		h -= editorRows
 	}
@@ -351,6 +354,10 @@ func (m *Model) bodyLines() []string {
 	var b strings.Builder
 	b.WriteString(m.statusView())
 	b.WriteString("\n")
+	if text := m.errorView(); text != "" {
+		b.WriteString(text)
+		b.WriteString("\n")
+	}
 	// A notice explains an empty stream, so it is shown only while nothing
 	// was retained. It gets lines of its own, wrapped, because it is the one
 	// thing on an empty pane worth reading in full.
@@ -428,8 +435,14 @@ func (m *Model) windowLines() []string {
 	return out
 }
 
-// statusView carries scope + lifecycle. States are distinguishable by text;
-// errors surface the honest cause.
+func (m *Model) errorView() string {
+	if m.phase != PhaseError || m.errText == "" {
+		return ""
+	}
+	return shared.Wrap(shared.Sanitize(m.errText), m.width)
+}
+
+// statusView carries the scope and lifecycle.
 func (m *Model) statusView() string {
 	scope := "workflow-wide"
 	if m.podName != "" {
@@ -437,9 +450,6 @@ func (m *Model) statusView() string {
 	}
 	s := "Scope: " + scope + " · container: " + shared.Sanitize(m.container) +
 		" · [" + m.phase.String() + "]"
-	if m.phase == PhaseError && m.errText != "" {
-		s += " — " + shared.Sanitize(m.errText)
-	}
 	// The filter hides lines, so the count of what it hides sits on the
 	// line that is always shown, beside the stream state.
 	if m.filterOn && m.search.term != "" {

@@ -1,9 +1,10 @@
 package argo
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/url"
 	"strconv"
@@ -73,37 +74,15 @@ func (c *Client) streamKubeLogs(ctx context.Context, req core.LogRequest, cb fun
 		defer close(records)
 		var streams sync.WaitGroup
 		defer streams.Wait()
-		live := make(chan struct{}, maxPodStreams)
-		finite := make(chan struct{}, maxPodStreams)
-		err := c.discoverLogPods(ctx, req, func(pod logPod) error {
-			scope := req
-			scope.PodName = pod.Metadata.Name
-			scope.Follow = req.Follow && pod.Status.Phase != "Succeeded" && pod.Status.Phase != "Failed"
-			slots := finite
-			if scope.Follow {
-				// A live stream may never free its slot for the next pod.
-				slots = live
-				select {
-				case live <- struct{}{}:
-				default:
-					return core.NewAPIError(core.ErrUnsupported, 0, "more than five live Kubernetes log streams, open one pod or refresh after completion")
-				}
-			} else {
-				select {
-				case finite <- struct{}{}:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+		send := func(r core.LogRecord) error {
+			select {
+			case records <- r:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			streams.Go(func() {
-				defer func() { <-slots }()
-				if err := c.readPodLogs(ctx, scope, records); err != nil {
-					cancel(err)
-				}
-			})
-			return nil
-		})
-		if err != nil {
+		}
+		if err := c.followPods(ctx, req, &streams, send); err != nil {
 			cancel(err)
 		}
 	}()
@@ -118,33 +97,89 @@ func (c *Client) streamKubeLogs(ctx context.Context, req core.LogRequest, cb fun
 	return context.Cause(ctx)
 }
 
-func (c *Client) discoverLogPods(ctx context.Context, req core.LogRequest, start func(logPod) error) error {
-	seen := map[string]bool{}
+// Long-lived follows and snapshots have separate slots so a busy pod never starves another.
+func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *sync.WaitGroup, send func(core.LogRecord) error) error {
+	live := make(chan struct{}, maxPodStreams)
+	finite := make(chan struct{}, maxPodStreams)
+	cursors := map[string]*podCursor{}
 	follow := req.Follow
+	var snapshots sync.WaitGroup
+	defer snapshots.Wait()
 	for {
 		pods, err := c.logPods(ctx, req)
 		if err != nil {
-			return err
-		}
-		matched := false
-		for _, pod := range pods {
-			if !pod.matches(req) {
-				continue
-			}
-			matched = true
-			if seen[pod.Metadata.UID] || pod.Status.Phase == "Pending" {
-				continue
-			}
-			if err := start(pod); err != nil {
+			ae := core.AsAPIError(err)
+			if req.PodName == "" || !follow || ae == nil || ae.Kind != core.ErrNotFound {
 				return err
 			}
-			seen[pod.Metadata.UID] = true
 		}
-		if !follow || (req.PodName != "" && (!matched || len(seen) > 0)) {
-			if len(seen) == 0 {
-				return core.NewAPIError(core.ErrNotFound, 0, "no matching pod and container for this workflow in the fallback kube context")
+		var resume []*podCursor
+		for _, pod := range pods {
+			if !pod.matches(req) {
+				if req.PodName != "" {
+					return noMatchingPod()
+				}
+				continue
 			}
-			return nil
+			if pod.Status.Phase == "Pending" {
+				continue
+			}
+			uid := pod.Metadata.UID
+			cursor, seen := cursors[uid]
+			if seen && !cursor.resume {
+				continue
+			}
+			if !seen {
+				cursor = &podCursor{}
+				cursors[uid] = cursor
+			}
+			cursor.resume = false
+			scope := req
+			scope.PodName = pod.Metadata.Name
+			scope.Follow = follow && !core.FinishedPhase(pod.Status.Phase)
+			if req.PodName != "" {
+				return c.readPodLogs(ctx, scope, cursor, send)
+			}
+			read := func() {
+				cursor.err = c.readPodLogs(ctx, scope, cursor, send)
+				if cursor.err != nil && ctx.Err() == nil {
+					msg := "could not read Kubernetes logs"
+					if ae := core.AsAPIError(cursor.err); ae != nil {
+						msg = ae.Message
+					}
+					_ = emitRecord(ctx, scope, "["+scope.PodName+": "+msg+"]", scope.PodName, c.now(), send)
+				}
+			}
+			if scope.Follow {
+				select {
+				case live <- struct{}{}:
+					streams.Go(func() {
+						defer func() { <-live }()
+						read()
+					})
+					continue
+				default:
+					scope.Follow = false
+					resume = append(resume, cursor)
+				}
+			}
+			select {
+			case finite <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			snapshots.Go(func() {
+				defer func() { <-finite }()
+				read()
+			})
+		}
+		snapshots.Wait()
+		if !follow {
+			streams.Wait()
+			return podLogOutcome(cursors)
+		}
+		for _, cursor := range resume {
+			cursor.resume = cursor.err == nil
 		}
 		select {
 		case <-ctx.Done():
@@ -158,6 +193,25 @@ func (c *Client) discoverLogPods(ctx context.Context, req core.LogRequest, start
 		// Include pods that appeared between the last poll and workflow completion.
 		follow = !core.FinishedPhase(summary.Phase)
 	}
+}
+
+// Keep a partial transcript usable, but never cache an entirely failed read as complete.
+func podLogOutcome(cursors map[string]*podCursor) error {
+	if len(cursors) == 0 {
+		return noMatchingPod()
+	}
+	var err error
+	for _, cursor := range cursors {
+		if cursor.err == nil {
+			return nil
+		}
+		err = cursor.err
+	}
+	return err
+}
+
+func noMatchingPod() error {
+	return core.NewAPIError(core.ErrNotFound, 0, "no matching pod and container for this workflow in the fallback kube context")
 }
 
 func (c *Client) logPods(ctx context.Context, req core.LogRequest) ([]logPod, error) {
@@ -178,28 +232,34 @@ func (c *Client) logPods(ctx context.Context, req core.LogRequest) ([]logPod, er
 	}
 	query := url.Values{"labelSelector": {workflowLabel + "=" + req.Ref.Name}, "limit": {"100"}}
 	var pods []logPod
-	for range kindMaxPages {
-		body, err := c.kube.Get(ctx, path+"?"+query.Encode())
-		if err != nil {
-			return nil, err
-		}
+	err = c.kubePages(ctx, path, query, 0, func(body []byte) (string, error) {
 		var page struct {
 			Metadata struct{ Continue string }
 			Items    []logPod
 		}
 		if json.Unmarshal(body, &page) != nil {
-			return nil, core.ErrProtocalf("invalid Kubernetes pod list")
+			return "", core.ErrProtocalf("invalid Kubernetes pod list")
 		}
 		pods = append(pods, page.Items...)
-		if page.Metadata.Continue == "" {
-			return pods, nil
-		}
-		query.Set("continue", page.Metadata.Continue)
-	}
-	return nil, core.ErrProtocalf("too many Kubernetes pods, open one pod's logs")
+		return page.Metadata.Continue, nil
+	})
+	return pods, err
 }
 
-func (c *Client) readPodLogs(ctx context.Context, req core.LogRequest, out chan<- core.LogRecord) error {
+// sinceTime is inclusive and may round down to whole seconds. Several lines can share one timestamp.
+type podCursor struct {
+	stamp  time.Time
+	count  int
+	resume bool
+	err    error
+}
+
+func (c *Client) readPodLogs(ctx context.Context, req core.LogRequest, cursor *podCursor, send func(core.LogRecord) error) error {
+	skip := *cursor
+	if skip.count > 0 {
+		req.SinceTime = skip.stamp
+		req.TailLines = 0
+	}
 	path, err := kubePath("pods", req.Ref.Namespace, req.PodName, nil)
 	if err != nil {
 		return err
@@ -215,24 +275,41 @@ func (c *Client) readPodLogs(ctx context.Context, req core.LogRequest, out chan<
 		q.Set("sinceTime", req.SinceTime.UTC().Format(time.RFC3339Nano))
 	}
 	return c.kube.Stream(ctx, path+"/log?"+q.Encode(), func(r io.Reader) error {
-		scanner := bufio.NewScanner(r)
-		scanner.Buffer(make([]byte, 64<<10), maxLogRecordBytes)
-		for scanner.Scan() {
-			err := emitRecord(ctx, req, scanner.Text(), req.PodName, c.now(), func(record core.LogRecord) error {
-				select {
-				case out <- record:
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
+		reader := bufioReader(r)
+		for {
+			line, err := readStreamLine(reader)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return core.NewAPIError(core.ErrUnavailable, 0, "Kubernetes log stream failed")
+			}
+			if len(line) > 0 {
+				oversize := len(line) > maxLogRecordBytes
+				if oversize {
+					line = line[:64]
 				}
-			})
+				content := string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")))
+				if err := emitRecord(ctx, req, content, req.PodName, c.now(), func(r core.LogRecord) error {
+					if r.SourceTime.Before(skip.stamp) {
+						return nil
+					}
+					if skip.count > 0 && r.SourceTime.Equal(skip.stamp) {
+						skip.count--
+						return nil
+					}
+					if !cursor.stamp.Equal(r.SourceTime) {
+						cursor.stamp, cursor.count = r.SourceTime, 0
+					}
+					cursor.count++
+					if oversize {
+						r.Content = oversizeRecordMarker
+					}
+					return send(r)
+				}); err != nil {
+					return err
+				}
+			}
 			if err != nil {
-				return err
+				return nil
 			}
 		}
-		if scanner.Err() != nil {
-			return core.NewAPIError(core.ErrUnavailable, 0, "Kubernetes log stream failed or a line exceeded 2 MiB")
-		}
-		return nil
 	})
 }

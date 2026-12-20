@@ -45,7 +45,7 @@ func (m *Root) syncExplainLog() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), explainLogTimeout)
+	ctx, cancel := context.WithTimeout(m.readContext("explain"), explainLogTimeout)
 	id := m.ids.newID()
 	m.setInflight("explain", id, cancel)
 	m.detailView.StartExplainLog(id, intent)

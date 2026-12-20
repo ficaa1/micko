@@ -87,36 +87,17 @@ func (c *Client) watch(ctx context.Context, ep endpoint, namespace string, query
 	}
 	path := prefix + url.PathEscape(namespace)
 	lastRV := query.Get("listOptions.resourceVersion")
-	httpReq, err := c.newRequest(ctx, path, query)
-	if err != nil {
-		return err
-	}
-	resp, err := c.do(ctx, httpReq, ep)
-	if err != nil {
-		return watchTransportError(ctx, lastRV, err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		if !accessDenied(resp.StatusCode) || c.kube == nil {
-			defer drainAndClose(resp.Body)
-			ae := mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-			return classifyWatchHTTP(ep, lastRV, ae)
-		}
-	} else {
+	denied, err := c.tryStream(ctx, ep, path, query, func(resp *http.Response) (bool, error) {
 		delivered := false
-		err = readWatchStream(ctx, resp.Body, lastRV, ep == endpointEvents, func(typ string, object json.RawMessage, rv string) (string, error) {
+		err := readWatchStream(ctx, resp.Body, lastRV, ep, func(typ string, object json.RawMessage, rv string) (string, error) {
 			delivered = true
 			return onObject(typ, object, rv)
 		})
-		if delivered || c.kube == nil || !inBandAccessDenied(err) {
-			_ = resp.Body.Close()
-			return err
-		}
-	}
-	_ = resp.Body.Close()
-	if err := ctx.Err(); err != nil {
+		return delivered, err
+	})
+	if !denied {
 		return err
 	}
-
 	opts := kubeQuery(query)
 	opts.Set("watch", "true")
 	if ep == endpointEvents && lastRV == "" {
@@ -130,10 +111,12 @@ func (c *Client) watch(ctx context.Context, ep endpoint, namespace string, query
 	return c.watchKube(ctx, target, lastRV, onObject)
 }
 
+const endpointKubeWatch endpoint = "kubernetes-watch"
+
 func (c *Client) watchKube(ctx context.Context, target, lastRV string, onObject watchHandler) error {
 	var readErr error
 	err := c.kube.Stream(ctx, target, func(r io.Reader) error {
-		readErr = readWatchStream(ctx, r, lastRV, false, onObject)
+		readErr = readWatchStream(ctx, r, lastRV, endpointKubeWatch, onObject)
 		return readErr
 	})
 	// kubectl can report a failed request after the parser reaches EOF.
@@ -159,11 +142,9 @@ func (c *Client) watchKube(ctx context.Context, target, lastRV string, onObject 
 // ERROR event turned into a *core.WatchError. Every object goes to onObject
 // with the type its envelope named; onObject returns the resource version
 // the object carried, which becomes the cursor a reconnect resumes from, or
-// an error that stops the stream as it is. bareResult accepts a result that
-// is the object itself rather than a {type, object} pair, which is how the
-// Kubernetes event stream sends its events. A clean end of the body is
+// an error that stops the stream as it is. A clean end of the body is
 // WatchEnded: the stream stopping says nothing about what happened next.
-func readWatchStream(ctx context.Context, body io.Reader, lastRV string, bareResult bool, onObject watchHandler) error {
+func readWatchStream(ctx context.Context, body io.Reader, lastRV string, ep endpoint, onObject watchHandler) error {
 	reader := bufio.NewReaderSize(body, 64*1024)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -179,8 +160,12 @@ func readWatchStream(ctx context.Context, body io.Reader, lastRV string, bareRes
 				}
 				continue
 			}
-			typ, object, parsedErr := decodeWatchEnvelope(line, lastRV, bareResult)
+			typ, object, parsedErr := decodeWatchEnvelope(line, lastRV, ep == endpointEvents)
 			if parsedErr != nil {
+				if ep == endpointKubeWatch && inBandAccessDenied(parsedErr) {
+					ae := core.KubeAccessError(core.AsAPIError(parsedErr).Kind)
+					return core.NewWatchError(core.WatchEnded, ae.Message, lastRV, ae)
+				}
 				return parsedErr
 			}
 			if object != nil {

@@ -55,8 +55,6 @@ type deps struct {
 	// object owns. Both are empty outside a drill-down.
 	drillNamespace string
 	labelSelector  string
-	// snapshotCap bounds the summaries collected per generation.
-	snapshotCap int
 	// pageSize is the requested list page size.
 	pageSize int64
 }
@@ -90,9 +88,7 @@ func (p *requestIDProvider) newID() uint64 {
 // Each async command gets a context the root cancels on a generation bump or
 // route change, and stamps its reply so the root can drop stale results.
 
-// listCmd collects one full snapshot page by page. When the reader supports
-// GateScanner, Suspend nodes are scanned once across all pages and only if
-// at least one workflow is incomplete.
+// listCmd scans Suspend nodes once if any page omits them for active workflows.
 func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg {
 	return func() tea.Msg {
 		msg := listLoadedMsg{genStamp: g, RequestID: id}
@@ -100,11 +96,8 @@ func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg
 		var items []core.Summary
 		lastRV := ""
 		cont := ""
-		pages := 0
-		maxPages := 0
-		if d.pageSize > 0 && d.snapshotCap > 0 {
-			maxPages = d.snapshotCap/int(d.pageSize) + 16
-		}
+		seen := map[string]bool{}
+		needsGateScan := false
 		for {
 			if err := ctx.Err(); err != nil {
 				msg.Canceled = true
@@ -129,26 +122,24 @@ func (d deps) listCmd(ctx context.Context, g genStamp, id uint64) func() tea.Msg
 				msg.Err = ae
 				return msg
 			}
+			if seen[page.Continue] {
+				msg.Err = core.ErrProtocalf("workflow list repeated a continuation")
+				return msg
+			}
+			if hasScanner && !page.HasGateData && hasUnmarkedIncomplete(page.Items) {
+				needsGateScan = true
+			}
 			items = append(items, page.Items...)
 			if page.ResourceVersion != "" {
 				lastRV = page.ResourceVersion
 			}
-			if d.snapshotCap > 0 && len(items) >= d.snapshotCap {
-				msg.Capped = true
-				break
-			}
 			if page.Continue == "" {
 				break
 			}
-			// Follow the token even past an empty page, but stop on a repeated one.
 			cont = page.Continue
-			pages++
-			if maxPages > 0 && pages > maxPages {
-				msg.Capped = true
-				break
-			}
+			seen[cont] = true
 		}
-		if hasScanner && hasUnmarkedIncomplete(items) {
+		if needsGateScan {
 			suspended, err := scanner.SuspendedUIDs(ctx, d.listNamespace(), d.labelSelector)
 			if err != nil {
 				if ctx.Err() != nil {

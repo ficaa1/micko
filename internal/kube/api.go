@@ -30,7 +30,7 @@ func (a API) Get(ctx context.Context, path string) ([]byte, error) {
 			return core.NewAPIError(core.ErrUnavailable, 0, "could not read kubectl output")
 		}
 		if len(data) > limit {
-			return core.ErrProtocalf("Kubernetes response exceeds 16 MiB")
+			return core.WrapAPIError(core.ErrProtocol, 0, "Kubernetes response exceeds 16 MiB", core.ErrResponseTooLarge)
 		}
 		return nil
 	})
@@ -99,9 +99,9 @@ func (e *commandError) failure() error {
 	msg := e.prefix.String()
 	switch {
 	case strings.Contains(msg, "(Forbidden)"):
-		return core.NewAPIError(core.ErrForbidden, 0, "Kubernetes also denied the read, check the fallback context's permissions")
+		return core.KubeAccessError(core.ErrForbidden)
 	case strings.Contains(msg, "(Unauthorized)"), strings.Contains(msg, "must be logged in"):
-		return core.NewAPIError(core.ErrForbidden, 0, "sign in to the fallback kube context")
+		return core.KubeAccessError(core.ErrUnauthenticated)
 	case strings.Contains(msg, "(NotFound)"):
 		return core.NewAPIError(core.ErrNotFound, 0, "resource not found in the fallback kube context")
 	case strings.Contains(msg, "(Gone)"), strings.Contains(msg, "(Expired)"):

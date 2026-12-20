@@ -15,6 +15,7 @@ import (
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/testkit"
 	"github.com/ficaa1/micko/internal/ui/profiles"
+	"github.com/ficaa1/micko/internal/ui/workflowlist"
 )
 
 // fakeConnector records the profiles asked for and the connections closed.
@@ -177,16 +178,39 @@ func TestLowercasePDoesNotOpenTheProfilePicker(t *testing.T) {
 	}
 }
 
+type fallbackReader struct {
+	core.Reader
+	denial core.ErrorKind
+}
+
+func (r *fallbackReader) List(ctx context.Context, q core.Query) (core.Page, error) {
+	if r.denial != "" {
+		core.ReportKubeFallback(ctx, r.denial)
+	}
+	return r.Reader.List(ctx, q)
+}
+
 // A profile switch drops everything from the old connection.
 func TestSwitchProfileStartsAConnectionGeneration(t *testing.T) {
 	conn := &fakeConnector{}
 	m := profileRoot(t, conn)
 	dev := mustConnect(t, conn, "dev")
 	dev.FallbackKubeContext = "personal"
+	reader := &fallbackReader{Reader: dev.Reader}
+	dev.Reader = reader
+	dev.SSO = &auth.SSO{}
 	m.Adopt(dev)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
-	if !strings.Contains(screen(m), "kube fallback: personal") {
-		t.Error("missing the configured fallback context")
+	for _, reason := range []core.ErrorKind{"", core.ErrUnauthenticated, "", core.ErrForbidden} {
+		reader.denial = reason
+		_, refresh := m.Update(workflowlist.RefreshListMsg{})
+		m.Update(refresh())
+		view := screen(m)
+		if strings.Contains(view, "kube: personal") != (reason != "") ||
+			strings.Contains(view, "Argo 401") != (reason == core.ErrUnauthenticated) ||
+			!strings.Contains(view, "ns: dev-ns") {
+			t.Errorf("unexpected source for %q, got %s", reason, view)
+		}
 	}
 	gen := m.connGen
 	m.listState = listState{items: []core.Summary{workflowFixture("wf").Summary}}
@@ -227,7 +251,7 @@ func TestSwitchProfileStartsAConnectionGeneration(t *testing.T) {
 	if m.deps.namespace != "prod-ns" {
 		t.Errorf("namespace = %q, want the new profile's", m.deps.namespace)
 	}
-	if strings.Contains(screen(m), "kube fallback") {
+	if strings.Contains(screen(m), "kube: personal") {
 		t.Error("the previous fallback context survived a switch")
 	}
 	if m.actionOpts.Server != "https://prod.example.com" {
@@ -435,6 +459,16 @@ func TestSSOLogin(t *testing.T) {
 	if !strings.Contains(screen(m), ":login") {
 		t.Fatal("missing SSO action")
 	}
+	t.Run("expired fallback credentials", func(t *testing.T) {
+		m := testRoot(t, reader)
+		m.Adopt(&Connection{Reader: reader, SSO: login, Namespace: "ns", Profile: "prod"})
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+		m.Update(listLoadedMsg{genStamp: genStamp{Conn: m.connGen, Sel: m.selGen}, Done: true,
+			Err: core.KubeAccessError(core.ErrUnauthenticated)})
+		if got := screen(m); !strings.Contains(got, "sign in to the fallback kube context") || strings.Contains(got, ":login") {
+			t.Error("a Kubernetes credential error should only suggest signing in to the kube context")
+		}
+	})
 	attempts := 0
 	m.conn.EnableSSO = func() error {
 		attempts++

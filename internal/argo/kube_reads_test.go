@@ -3,6 +3,7 @@ package argo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -13,6 +14,77 @@ import (
 )
 
 func TestKubernetesWorkflowPages(t *testing.T) {
+	t.Run("no requested limit follows every batch and uses its node data", func(t *testing.T) {
+		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
+		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
+			switch target {
+			case path + "limit=25":
+				return []byte(`{"metadata":{"continue":"next"},"items":[{"metadata":{"uid":"first"},"status":{"phase":"Running"}}]}`), nil
+			case path + "continue=next&limit=25":
+				return []byte(`{"items":[{"metadata":{"uid":"last"},"status":{"nodes":{"gate":{"type":"Suspend","phase":"Running"}}}}]}`), nil
+			}
+			t.Fatalf("unexpected workflow list %s", target)
+			return nil, nil
+		}}
+		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
+		p, err := c.List(t.Context(), core.Query{Namespace: "ns"})
+		if err != nil || len(p.Items) != 2 || p.Items[1].Ref.UID != "last" || !p.Items[1].Suspended || p.Continue != "" {
+			t.Fatalf("unexpected page %+v, %v", p, err)
+		}
+	})
+	t.Run("oversized responses shrink the same batch and respect the remaining limit", func(t *testing.T) {
+		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
+		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
+			switch target {
+			case path + "limit=25":
+				return []byte(`{"metadata":{"continue":"next"}}`), nil
+			case path + "continue=next&limit=25":
+				return nil, core.WrapAPIError(core.ErrProtocol, 0, "oversized", core.ErrResponseTooLarge)
+			case path + "continue=next&limit=12":
+				return []byte(`{"metadata":{"continue":"later"}}`), nil
+			case path + "continue=later&limit=12":
+				return []byte(`{"metadata":{"continue":"last"}}`), nil
+			case path + "continue=last&limit=1":
+				return []byte(`{"metadata":{"continue":"more"},"items":[{"metadata":{"uid":"last"}}]}`), nil
+			}
+			t.Fatalf("unexpected workflow list %s", target)
+			return nil, nil
+		}}
+		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
+		p, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 50, SkipGateScan: true})
+		if err != nil || len(p.Items) != 1 || p.Items[0].Ref.UID != "last" || p.Continue != "kube:more" {
+			t.Fatalf("unexpected page %+v, %v", p, err)
+		}
+	})
+	t.Run("cyclic cursor", func(t *testing.T) {
+		next := []string{"a", "b", "a"}
+		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
+			if len(next) == 0 {
+				t.Fatalf("retried a cyclic cursor on %s", target)
+			}
+			token := next[0]
+			next = next[1:]
+			return fmt.Appendf(nil, `{"metadata":{"continue":%q}}`, token), nil
+		}}
+		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
+		_, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 75})
+		wantAPIError(t, err, core.ErrProtocol, "continuation")
+	})
+	t.Run("cancellation stops before the next batch", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
+			if ctx.Err() != nil {
+				t.Fatalf("read after cancellation: %s", target)
+			}
+			cancel()
+			return []byte(`{"metadata":{"continue":"next"}}`), nil
+		}}
+		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
+		if _, err := c.List(ctx, core.Query{Namespace: "ns"}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected cancellation, got %v", err)
+		}
+	})
 	t.Run("full Kubernetes objects arrive in smaller batches", func(t *testing.T) {
 		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
 		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
@@ -27,7 +99,7 @@ func TestKubernetesWorkflowPages(t *testing.T) {
 		}}
 		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
 		p, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 30, SkipGateScan: true})
-		if err != nil || len(p.Items) != 2 || p.Items[0].Ref.UID != "first" || p.Items[1].Ref.UID != "last" || p.Continue != "kube:more" {
+		if err != nil || len(p.Items) != 2 || p.Items[0].Ref.UID != "first" || p.Items[1].Ref.UID != "last" || p.Continue != "kube:more" || !p.HasGateData {
 			t.Fatalf("unexpected page %+v, %v", p, err)
 		}
 	})
@@ -115,6 +187,8 @@ func TestKubernetesLiveReads(t *testing.T) {
 			prefix + "clusterworkflowtemplates?limit=200":
 			return []byte(`{"items":[` + item + `]}`), nil
 		case "/api/v1/namespaces?limit=500":
+			return []byte(`{"metadata":{"continue":"more"},"items":[{"metadata":{"name":"z"}}]}`), nil
+		case "/api/v1/namespaces?continue=more&limit=500":
 			return []byte(`{"items":[{"metadata":{"name":"z"}},{"metadata":{"name":"a"}}]}`), nil
 		default:
 			t.Fatalf("unexpected Kubernetes path %q", path)
@@ -149,8 +223,25 @@ func TestKubernetesLiveReads(t *testing.T) {
 		t.Fatalf("cluster templates = %v, %v", list, err)
 	}
 	if ns, note, err := c.ListNamespaces(ctx); err != nil || !slices.Equal(ns, []string{"a", "z"}) || !strings.Contains(note, "Kubernetes") {
-		t.Fatalf("namespaces = %v, %q, %v", ns, note, err)
+		t.Errorf("namespaces = %v, %q, %v", ns, note, err)
 	}
+	t.Run("long template and gate scans", func(t *testing.T) {
+		pages := 0
+		k.get = func(_ context.Context, target string) ([]byte, error) {
+			pages++
+			if pages <= 100 {
+				return fmt.Appendf(nil, `{"metadata":{"continue":"%d"}}`, pages), nil
+			}
+			return []byte(`{"items":[` + workflow + `]}`), nil
+		}
+		if list, err := c.ListWorkflowTemplates(ctx, "ns"); err != nil || len(list) != 1 || list[0].Name != "job" {
+			t.Errorf("templates = %v, %v", list, err)
+		}
+		pages = 0
+		if ids, err := c.SuspendedUIDs(ctx, "ns", ""); err != nil || !ids["u"] {
+			t.Errorf("SuspendedUIDs = %v, %v", ids, err)
+		}
+	})
 }
 
 func TestReadsStayOnArgo(t *testing.T) {

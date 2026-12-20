@@ -16,28 +16,24 @@ func summary(name string) core.Summary {
 	return core.Summary{Ref: core.Ref{Namespace: "ns", Name: name, UID: "uid-" + name}, Phase: "Running"}
 }
 
-// A watch event updates the snapshot by UID within the cap.
+// A watch event updates the snapshot by UID.
 func TestWatchEvents(t *testing.T) {
 	succeeded := summary("a")
 	succeeded.Phase = "Succeeded"
 	for _, c := range []struct {
-		name       string
-		cap        int
-		attempt    uint64
-		event      core.WatchEvent
-		phases     string
-		rv         string
-		incomplete bool
+		name    string
+		attempt uint64
+		event   core.WatchEvent
+		phases  string
+		rv      string
 	}{
-		{"modified", 5000, 0, core.WatchEvent{Type: core.WatchModified, Summary: succeeded, ResourceVersion: "rv-2"}, "a=Succeeded,b=Running", "rv-2", false},
-		{"bookmark", 5000, 0, core.WatchEvent{Type: core.WatchBookmark, ResourceVersion: "rv-3"}, "a=Running,b=Running", "rv-3", false},
-		{"replaced watch", 5000, 1, core.WatchEvent{Type: core.WatchModified, Summary: succeeded, ResourceVersion: "rv-2"}, "a=Running,b=Running", "", false},
-		{"added past the cap", 2, 0, core.WatchEvent{Type: core.WatchAdded, Summary: summary("c")}, "a=Running,b=Running", "", true},
-		{"updated at the cap", 2, 0, core.WatchEvent{Type: core.WatchModified, Summary: succeeded}, "a=Succeeded,b=Running", "", false},
+		{"modified", 0, core.WatchEvent{Type: core.WatchModified, Summary: succeeded, ResourceVersion: "rv-2"}, "a=Succeeded,b=Running", "rv-2"},
+		{"bookmark", 0, core.WatchEvent{Type: core.WatchBookmark, ResourceVersion: "rv-3"}, "a=Running,b=Running", "rv-3"},
+		{"replaced watch", 1, core.WatchEvent{Type: core.WatchModified, Summary: succeeded, ResourceVersion: "rv-2"}, "a=Running,b=Running", ""},
+		{"added", 0, core.WatchEvent{Type: core.WatchAdded, Summary: summary("c")}, "a=Running,b=Running,c=Running", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := testRoot(t, fixtureReader())
-			m.deps.snapshotCap = c.cap
 			m.listState.items = []core.Summary{summary("a"), summary("b")}
 			m.watchAttempt = 2
 			if c.attempt == 0 {
@@ -48,9 +44,8 @@ func TestWatchEvents(t *testing.T) {
 			for _, s := range m.listState.items {
 				got = append(got, s.Ref.Name+"="+s.Phase)
 			}
-			if strings.Join(got, ",") != c.phases || m.watchRV != c.rv || m.listState.incomplete != c.incomplete {
-				t.Fatalf("snapshot %v rv %q incomplete %v, want %s rv %q incomplete %v",
-					got, m.watchRV, m.listState.incomplete, c.phases, c.rv, c.incomplete)
+			if strings.Join(got, ",") != c.phases || m.watchRV != c.rv {
+				t.Fatalf("snapshot %v rv %q, want %s rv %q", got, m.watchRV, c.phases, c.rv)
 			}
 		})
 	}
@@ -59,36 +54,43 @@ func TestWatchEvents(t *testing.T) {
 // A permission error stops the watch; a rate limit delays the relist.
 func TestWatchEndings(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		err   *core.APIError
-		retry bool
-		mode  string
-		sso   bool
+		name    string
+		err     *core.APIError
+		retry   bool
+		mode    string
+		profile string
+		hint    bool
 	}{
-		{"unauthorized", core.NewAPIError(core.ErrUnauthenticated, 401, "unauthorized"), false, "authentication", false},
-		{"profile supports SSO", core.NewAPIError(core.ErrUnauthenticated, 401, "expired"), false, "run :login to sign in", true},
-		{"rate limited", core.NewAPIError(core.ErrRateLimited, 429, "slow down"), true, "rate limited", false},
+		{"unauthorized", core.NewAPIError(core.ErrUnauthenticated, 401, "unauthorized"), false, "authentication", "", false},
+		{"profile supports SSO", core.NewAPIError(core.ErrUnauthenticated, 401, "expired"), false, "run :login to sign in", "token", true},
+		{"expired kube credentials", core.KubeAccessError(core.ErrUnauthenticated), false, "kube login required", "sso", false},
+		{"kube watch forbidden", core.KubeAccessError(core.ErrForbidden), false, "kube watch denied", "sso", false},
+		{"rate limited", core.NewAPIError(core.ErrRateLimited, 429, "slow down"), true, "rate limited", "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := testRoot(t, fixtureReader())
-			if c.sso {
+			if c.profile != "" {
 				login, err := auth.NewSSO("prod", "https://argo.test", "")
 				if err != nil {
 					t.Fatal(err)
 				}
-				m.Adopt(&Connection{Reader: fixtureReader(), SSO: login, EnableSSO: func() error { return nil }, Namespace: "ns", Profile: "prod"})
+				conn := &Connection{Reader: fixtureReader(), SSO: login, Namespace: "ns", Profile: "prod"}
+				if c.profile == "token" {
+					conn.EnableSSO = func() error { return nil }
+				}
+				m.Adopt(conn)
 				m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 			}
 			_, cmd := m.Update(watchDoneMsg{Err: core.NewWatchError(core.WatchEnded, c.err.Message, "", c.err)})
 			if (cmd != nil) != c.retry || !strings.Contains(m.watchMode, c.mode) {
 				t.Fatalf("retry scheduled %v, mode %q", cmd != nil, m.watchMode)
 			}
-			if c.sso {
-				if !strings.Contains(screen(m), "ctrl+l / :login SSO") {
-					t.Fatal("the stopped watch did not show how to sign in")
+			if c.profile != "" {
+				if strings.Contains(screen(m), "ctrl+l / :login SSO") != c.hint {
+					t.Errorf("unexpected SSO sign-in guidance for %v", c.err)
 				}
 				if _, cmd := m.Update(tickMsg{}); cmd != nil {
-					t.Fatal("a tick restarted polling after the SSO credential was rejected")
+					t.Fatal("a tick restarted polling after the credential was rejected")
 				}
 			}
 		})

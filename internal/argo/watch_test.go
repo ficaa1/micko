@@ -256,6 +256,20 @@ func TestWatchFallback(t *testing.T) {
 		})
 	}
 
+	t.Run("Kubernetes rejects credentials after a bookmark", func(t *testing.T) {
+		cl := newClientWith(t, Options{
+			Server: serveBody(t, 403, "").URL,
+			Kubernetes: &fakeKube{stream: func(_ context.Context, _ string, read func(io.Reader) error) error {
+				return read(strings.NewReader(bookmark + "\n" + `{"type":"ERROR","object":{"code":401}}`))
+			}},
+		})
+		err := cl.Watch(t.Context(), core.WatchRequest{Namespace: "ns"}, func(core.WatchEvent) error { return nil })
+		wantAPIError(t, err, core.ErrUnauthenticated, "kube context")
+		var we *core.WatchError
+		if !errors.Is(err, core.ErrKubeAccess) || !errors.As(err, &we) || we.LastResourceVersion != "900" {
+			t.Errorf("got %v, want a Kubernetes denial at 900", err)
+		}
+	})
 	t.Run("kubectl fails after a bookmark", func(t *testing.T) {
 		cl := newClientWith(t, Options{
 			Server: serveBody(t, 403, "").URL,

@@ -28,6 +28,46 @@ func inBandAccessDenied(err error) bool {
 	return ae != nil && ae.Status == 0 && (ae.Kind == core.ErrUnauthenticated || ae.Kind == core.ErrForbidden)
 }
 
+// A stream may change sources only before the consumer has seen any records.
+func (c *Client) tryStream(ctx context.Context, ep endpoint, path string, query url.Values, consume func(*http.Response) (bool, error)) (bool, error) {
+	req, err := c.newRequest(ctx, path, query)
+	if err != nil {
+		return false, err
+	}
+	lastRV := query.Get("listOptions.resourceVersion")
+	resp, err := c.do(ctx, req, ep)
+	if err != nil {
+		if ep != endpointLogs {
+			err = watchTransportError(ctx, lastRV, err)
+		}
+		return false, err
+	}
+	defer resp.Body.Close()
+	allowKube := c.kube != nil && !core.PrimaryReadsOnly(ctx)
+	var reason core.ErrorKind
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		delivered, err := consume(resp)
+		if delivered || !allowKube || !inBandAccessDenied(err) {
+			return false, err
+		}
+		reason = core.AsAPIError(err).Kind
+	case allowKube && accessDenied(resp.StatusCode):
+		reason = core.KindOf(resp.StatusCode)
+	default:
+		ae := mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
+		if ep != endpointLogs {
+			return false, classifyWatchHTTP(ep, lastRV, ae)
+		}
+		return false, ae
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	core.ReportKubeFallback(ctx, reason)
+	return true, nil
+}
+
 func kubeQuery(query url.Values) url.Values {
 	q := url.Values{}
 	for key, values := range query {

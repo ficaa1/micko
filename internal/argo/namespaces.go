@@ -12,12 +12,8 @@ import (
 
 var _ core.NamespaceLister = (*Client)(nil)
 
-// Argo has no namespace-list endpoint. A bounded workflow scan misses
-// namespaces with no workflows. Kubernetes can list namespaces directly.
-
-// namespaceScanLimit bounds the single page read to derive namespaces, so
-// the picker answers quickly.
-const namespaceScanLimit = 500
+// Argo can only expose namespaces that contain visible workflows.
+const namespacePageSize = 500
 
 // infoResponse is the consumed part of GET /api/v1/info.
 type infoResponse struct {
@@ -45,39 +41,38 @@ func (c *Client) ListNamespaces(ctx context.Context) ([]string, string, error) {
 		return []string{ns}, "the server manages this namespace only", nil
 	}
 	query := url.Values{
-		"listOptions.limit": []string{strconv.Itoa(namespaceScanLimit)},
+		"listOptions.limit": []string{strconv.Itoa(namespacePageSize)},
 		// A projection keeps the scan cheap: the node map of every workflow
 		// on the cluster is a large payload to download for one field.
-		"fields": []string{"items.metadata.namespace"},
+		"fields": []string{"metadata.continue,items.metadata.namespace"},
 	}
 	fallback := kubeRead{resource: "namespaces"}
-	body, err := c.readResource(ctx, endpointNamespaces, "/api/v1/workflows/", query, &fallback)
+	seen := map[string]bool{}
+	out := make([]string, 0, 8)
+	err := c.readList(ctx, endpointNamespaces, "/api/v1/workflows/", query, &fallback, 0, func(body []byte) (string, error) {
+		var env namespaceEnvelope
+		if err := json.Unmarshal(body, &env); err != nil {
+			return "", core.WrapAPIError(core.ErrProtocol, 0, "namespaces: unparseable list response", err)
+		}
+		for _, it := range env.Items {
+			ns := it.Metadata.Namespace
+			if fallback.fromKube {
+				ns = it.Metadata.Name
+			}
+			ns = sanitizeLine(ns)
+			if ns == "" || seen[ns] {
+				continue
+			}
+			seen[ns] = true
+			out = append(out, ns)
+		}
+		return env.Metadata.Continue, nil
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	var env namespaceEnvelope
-	if err := json.Unmarshal(body, &env); err != nil {
-		return nil, "", core.WrapAPIError(core.ErrProtocol, 0, "namespaces: unparseable list response", err)
-	}
-	seen := map[string]bool{}
-	out := make([]string, 0, 8)
-	for _, it := range env.Items {
-		ns := it.Metadata.Namespace
-		if fallback.direct {
-			ns = it.Metadata.Name
-		}
-		ns = sanitizeLine(ns)
-		if ns == "" || seen[ns] {
-			continue
-		}
-		seen[ns] = true
-		out = append(out, ns)
-	}
 	sort.Strings(out)
-	if fallback.direct {
-		if env.Metadata.Continue != "" {
-			return out, "partial namespace list from Kubernetes", nil
-		}
+	if fallback.fromKube {
 		return out, "read from Kubernetes using the fallback context", nil
 	}
 	return out, "read from the workflows this token can see", nil

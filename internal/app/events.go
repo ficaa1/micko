@@ -163,7 +163,7 @@ func (m *Root) startEventStream(i int) tea.Cmd {
 	st.attempt++
 	st.state = eventLive
 	st.reason = ""
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext(eventPurposes[i]))
 	g := genStamp{Conn: m.connGen, Sel: m.selGen, Attempt: st.attempt}
 	m.setInflight(eventPurposes[i], st.attempt, cancel)
 	ref := m.events.ref

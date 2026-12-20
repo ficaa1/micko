@@ -619,6 +619,7 @@ var listFields = strings.Join([]string{
 // gateFields is the projection of the gate scan: an identity and the node
 // map the Suspend marker is read from.
 var gateFields = strings.Join([]string{
+	"metadata.continue",
 	"items.metadata.uid",
 	"items.status.nodes",
 }, ",")
@@ -629,10 +630,7 @@ var gateFields = strings.Join([]string{
 // maps of the history are never downloaded.
 const incompleteSelector = "workflows.argoproj.io/completed!=true"
 
-// gateScanLimit bounds the gate scan. It covers far more than the workflows
-// a namespace has in flight; past it a Suspend marker can be missed, which
-// the list shows as a plain Running row.
-const gateScanLimit = 500
+const gatePageSize = 500
 
 // List collects one page. An empty q.Namespace lists every namespace the
 // token may read: the path keeps its trailing slash, /api/v1/workflows/,
@@ -656,8 +654,8 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 	if q.Continue != "" {
 		token := q.Continue
 		if c.kube != nil {
-			token, fallback.direct = strings.CutPrefix(token, "kube:")
-			if !fallback.direct {
+			token, fallback.fromKube = strings.CutPrefix(token, "kube:")
+			if !fallback.fromKube {
 				token = strings.TrimPrefix(token, "argo:")
 			}
 		}
@@ -668,7 +666,7 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 	}
 	query.Set("fields", listFields)
 	var page core.Page
-	err := c.workflowBatches(ctx, endpointList, path, query, &fallback, func(body []byte) (string, error) {
+	err := c.readList(ctx, endpointList, path, query, &fallback, q.Limit, func(body []byte) (string, error) {
 		batch, err := decodeListPage(body)
 		if err != nil {
 			return "", core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable response (protocol mismatch; see docs/development.md)", err)
@@ -682,17 +680,18 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 	}
 	if page.Continue != "" && c.kube != nil {
 		// Tag both sources so an opaque Argo token can never select Kubernetes.
-		if fallback.direct {
+		if fallback.fromKube {
 			page.Continue = "kube:" + page.Continue
 		} else {
 			page.Continue = "argo:" + page.Continue
 		}
 	}
-	if !q.SkipGateScan {
+	if !q.SkipGateScan && !fallback.fromKube {
 		if err := c.markSuspended(ctx, q, &page); err != nil {
 			return core.Page{}, err
 		}
 	}
+	page.HasGateData = fallback.fromKube || !q.SkipGateScan
 	return page, nil
 }
 
@@ -742,13 +741,13 @@ func (c *Client) SuspendedUIDs(ctx context.Context, namespace, labelSelector str
 	}
 	path := "/api/v1/workflows/" + url.PathEscape(namespace)
 	query := url.Values{
-		"listOptions.limit":         []string{fmt.Sprintf("%d", gateScanLimit)},
+		"listOptions.limit":         []string{fmt.Sprintf("%d", gatePageSize)},
 		"listOptions.labelSelector": []string{selector},
 		"fields":                    []string{gateFields},
 	}
 	fallback := kubeRead{resource: "workflows", namespace: namespace}
 	suspended := make(map[string]bool)
-	err := c.workflowBatches(ctx, endpointGate, path, query, &fallback, func(body []byte) (string, error) {
+	err := c.readList(ctx, endpointGate, path, query, &fallback, 0, func(body []byte) (string, error) {
 		next, err := decodeSuspendedUIDs(body, suspended)
 		if err != nil {
 			return "", core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable gate scan (protocol mismatch; see docs/development.md)", err)
@@ -855,13 +854,19 @@ func (c *Client) getWorkflow(ctx context.Context, ref core.Ref, fields string) (
 	if fields != "" {
 		query.Set("fields", fields)
 	}
-	var fallback *kubeRead
-	if ref.Namespace != "" && ref.Name != "" {
-		fallback = &kubeRead{resource: "workflows", namespace: ref.Namespace, name: ref.Name}
-	}
-	body, err := c.readResource(ctx, endpointGet, path, query, fallback)
+	body, denied, err := c.tryArgo(ctx, endpointGet, path, query, ref.Namespace != "" && ref.Name != "")
 	if err != nil {
 		return core.Workflow{}, err
+	}
+	if denied {
+		path, err := kubePath("workflows", ref.Namespace, ref.Name, nil)
+		if err != nil {
+			return core.Workflow{}, err
+		}
+		body, err = c.kube.Get(ctx, path)
+		if err != nil {
+			return core.Workflow{}, err
+		}
 	}
 	wf, err := decodeWorkflowDetail(body)
 	if err != nil {

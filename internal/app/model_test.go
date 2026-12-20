@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +89,26 @@ func TestListRepliesThatAreDropped(t *testing.T) {
 	}
 }
 
+type snapshotReader struct {
+	core.Reader
+	pages map[string]core.Page
+	scans int
+}
+
+func (r *snapshotReader) List(_ context.Context, q core.Query) (core.Page, error) {
+	page, ok := r.pages[q.Continue]
+	if !ok {
+		return core.Page{}, core.ErrInvalidf("unexpected cursor")
+	}
+	delete(r.pages, q.Continue)
+	return page, nil
+}
+
+func (r *snapshotReader) SuspendedUIDs(context.Context, string, string) (map[string]bool, error) {
+	r.scans++
+	return map[string]bool{"job": true}, nil
+}
+
 func TestListSnapshotCollectsEveryPage(t *testing.T) {
 	f := testkit.DemoReader(testkit.NewFakeClock(testkit.FixtureEpoch))
 	m := newRoot(f, "demo", time.Second)
@@ -107,6 +129,72 @@ func TestListSnapshotCollectsEveryPage(t *testing.T) {
 	if len(m.listState.items) != want {
 		t.Fatalf("applied items = %d", len(m.listState.items))
 	}
+	for _, tc := range []struct {
+		name        string
+		hasGateData bool
+		wantScans   int
+	}{
+		{"projected workflows", false, 1},
+		{"full workflows", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &snapshotReader{Reader: fixtureReader(), pages: map[string]core.Page{
+				"":     {Continue: "next", Items: []core.Summary{{Ref: core.Ref{UID: "job"}, Phase: "Running"}}, HasGateData: tc.hasGateData},
+				"next": {Items: []core.Summary{{Ref: core.Ref{UID: "other"}, Phase: "Running"}}, HasGateData: tc.hasGateData},
+			}}
+			m := newRoot(r, "ns", time.Second)
+			msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+			if msg.Err != nil || len(msg.Page.Items) != 2 || msg.Page.Items[0].Suspended != (tc.wantScans == 1) || r.scans != tc.wantScans {
+				t.Fatalf("snapshot = %+v, scans = %d", msg, r.scans)
+			}
+		})
+	}
+	t.Run("large list and its next watch event", func(t *testing.T) {
+		r := &snapshotReader{Reader: fixtureReader(), pages: map[string]core.Page{}}
+		cursor := ""
+		for i := range 21 {
+			page := core.Page{HasGateData: true}
+			for j := range 250 {
+				page.Items = append(page.Items, summary(strconv.Itoa(i*250+j)))
+			}
+			if i != 20 {
+				page.Continue = strconv.Itoa(i + 1)
+			}
+			r.pages[cursor] = page
+			cursor = page.Continue
+		}
+		m := newRoot(r, "ns", time.Second)
+		m.Update(runCmd(m.startListGeneration())[0])
+		m.Update(watchEventMsg{Event: core.WatchEvent{Type: core.WatchAdded, Summary: summary("new")}})
+		if got := len(m.listState.items); got != 5251 {
+			t.Fatalf("got %d workflows, want every page and the new run", got)
+		}
+	})
+	t.Run("empty pages with a continuation", func(t *testing.T) {
+		r := &snapshotReader{Reader: fixtureReader(), pages: map[string]core.Page{}}
+		cursor := ""
+		for i := range 40 {
+			next := strconv.Itoa(i)
+			r.pages[cursor] = core.Page{Continue: next}
+			cursor = next
+		}
+		r.pages[cursor] = core.Page{Items: []core.Summary{workflowFixture("job").Summary}}
+		m := newRoot(r, "ns", time.Second)
+		msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+		if msg.Err != nil || len(msg.Page.Items) != 1 || msg.Page.Items[0].Ref.Name != "job" {
+			t.Fatalf("snapshot = %+v", msg)
+		}
+	})
+	t.Run("cyclic cursor", func(t *testing.T) {
+		r := &snapshotReader{Reader: fixtureReader(), pages: map[string]core.Page{
+			"": {Continue: "a"}, "a": {Continue: "b"}, "b": {Continue: "a"},
+		}}
+		m := newRoot(r, "ns", time.Second)
+		msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+		if msg.Err == nil || msg.Err.Kind != core.ErrProtocol || msg.Done {
+			t.Fatalf("snapshot = %+v", msg)
+		}
+	})
 }
 
 // A failed poll keeps the last good snapshot and marks it stale.

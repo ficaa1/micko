@@ -75,6 +75,19 @@ func TestHeaderCarriesContextAndMode(t *testing.T) {
 			t.Fatalf("header = %q, want %q", head, want)
 		}
 	}
+	for _, width := range []int{60, 80, 120} {
+		f := base()
+		f.Width, f.Server, f.KubeContext = width, "https://argo.example.com/teams/workflows", "personal"
+		head := lines(f.Render(plain()))[0]
+		for _, want := range []string{"ns: demo", "kube: personal", "READ ONLY"} {
+			if !strings.Contains(head, want) || ansi.StringWidth(head) != width {
+				t.Fatalf("width %d header = %q, want %q", width, head, want)
+			}
+		}
+		if width == 120 && !strings.Contains(head, f.Server) {
+			t.Fatalf("missing server in wide header: %q", head)
+		}
+	}
 }
 
 // The budgets children receive match the cells and rows available in the rendered body.

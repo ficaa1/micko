@@ -8,12 +8,13 @@ import (
 	"charm.land/bubbletea/v2"
 
 	"github.com/ficaa1/micko/internal/core"
-	"github.com/ficaa1/micko/internal/ui/workflowlist"
 )
 
 const watchQueueCap = 128
 const maxWatchRetries = 5
 const watchAuthRequired = "authentication/permission required"
+const watchKubeLogin = "kube login required"
+const watchKubeDenied = "kube watch denied"
 
 type watchEventMsg struct {
 	genStamp
@@ -36,7 +37,7 @@ func (m *Root) startWatch() tea.Cmd {
 	m.cancelInflight("watch")
 	m.watchMode = "watch"
 	m.watchAttempt++
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext("watch"))
 	g := genStamp{Conn: m.connGen, Sel: m.selGen, Attempt: m.watchAttempt}
 	m.setInflight("watch", uint64(m.watchAttempt), cancel)
 	ch := make(chan any, watchQueueCap)
@@ -157,13 +158,6 @@ func (m *Root) applyWatchEvent(msg watchEventMsg) tea.Cmd {
 			notice = m.observe(m.listState.items[found], e.Summary)
 			m.listState.items[found] = e.Summary
 		} else if e.Summary.Ref.UID != "" {
-			// A watch must not grow the snapshot past its cap, so the addition is
-			// dropped and the snapshot marked incomplete.
-			if cap := m.deps.snapshotCap; cap > 0 && len(m.listState.items) >= cap {
-				m.listState.incomplete = true
-				m.listView.SetStatus(workflowlist.StatusIncomplete, "", 0)
-				return nil
-			}
 			notice = m.observe(e.Summary, e.Summary)
 			m.listState.items = append(m.listState.items, e.Summary)
 		}
@@ -197,7 +191,14 @@ func (m *Root) handleWatchDone(msg watchDoneMsg) tea.Cmd {
 	if ae := core.AsAPIError(msg.Err); ae != nil {
 		switch ae.Kind {
 		case core.ErrUnauthenticated, core.ErrForbidden:
-			m.watchMode = m.ssoAuthText(ae, watchAuthRequired)
+			switch {
+			case !errors.Is(ae, core.ErrKubeAccess):
+				m.watchMode = m.ssoAuthText(ae, watchAuthRequired)
+			case ae.Kind == core.ErrUnauthenticated:
+				m.watchMode = watchKubeLogin
+			default:
+				m.watchMode = watchKubeDenied
+			}
 			return nil
 		case core.ErrRateLimited:
 			m.watchMode = "rate limited"

@@ -234,8 +234,7 @@ const markGlyph = "◆" // black diamond
 // mark instead, since the mark is what an action acts on.
 const watchGlyph = "◉" // fisheye
 
-// toolbarView is the Search/Phase/Sort/state line. It must surface the
-// local search scope and the incomplete count visibly.
+// toolbarView shows the local search scope, phase, sort and state.
 func (m *Model) toolbarView() string {
 	parts := []string{}
 	// The mark count leads the toolbar. The marks are the one state here
@@ -276,8 +275,6 @@ func (m *Model) toolbarView() string {
 		reason = m.wrapStatusReason("forbidden: "+m.errMsg, m.theme.ErrorText.Render)
 	case StatusUnauthenticated:
 		reason = m.wrapStatusReason("unauthenticated: "+m.errMsg, m.theme.ErrorText.Render)
-	case StatusIncomplete:
-		parts = append(parts, m.theme.Warning.Render("INCOMPLETE (snapshot cap)"))
 	}
 	line := strings.Join(parts, "  ")
 	if reason == "" {
@@ -309,9 +306,7 @@ func (m *Model) wrapStatusReason(full string, style func(...string) string) stri
 // the text being typed, followed by the parse error when there is one.
 // Otherwise it is the applied filter in its parsed, canonical form, so the
 // reader sees how the query was read.
-//
-// Scope honesty: the filter is LOCAL to the collected snapshot. The scope
-// is shown whenever a query is active or the snapshot is known incomplete.
+
 func (m *Model) searchCell() string {
 	label := m.theme.Muted.Render("Search:")
 	cell := label + " (none)  / to filter by name"
@@ -324,7 +319,7 @@ func (m *Model) searchCell() string {
 	case m.query != "":
 		cell = label + " " + sanitizeOne(m.match.String())
 	}
-	if m.total > m.visible || m.query != "" || m.status == StatusIncomplete {
+	if m.total > m.visible || m.query != "" {
 		cell += " [within " + strconv.Itoa(m.total) + " collected]"
 	}
 	return cell

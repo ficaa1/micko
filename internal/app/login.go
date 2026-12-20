@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -106,13 +107,13 @@ func (m *Root) showLoginHint() bool {
 	if m.conn == nil || m.conn.SSO == nil {
 		return false
 	}
-	if m.conn.EnableSSO == nil {
-		return true
-	}
 	var err *core.APIError
 	switch m.route {
 	case RouteList:
-		if m.watchMode == watchAuthRequired+ssoLoginHint {
+		switch m.watchMode {
+		case watchKubeLogin, watchKubeDenied:
+			return false
+		case watchAuthRequired + ssoLoginHint:
 			return true
 		}
 		err = m.listState.lastErr
@@ -125,14 +126,19 @@ func (m *Root) showLoginHint() bool {
 			err = st.lastErr
 		}
 	}
-	return err != nil && err.Kind == core.ErrUnauthenticated
+	if err != nil && errors.Is(err, core.ErrKubeAccess) {
+		return false
+	}
+	return m.conn.EnableSSO == nil || err != nil && err.Kind == core.ErrUnauthenticated
 }
 
 func (m *Root) ssoAuthText(err error, text string) string {
-	if m.conn != nil && m.conn.SSO != nil && !strings.Contains(text, ":login") {
-		if ae := core.AsAPIError(err); ae != nil && ae.Kind == core.ErrUnauthenticated {
-			return text + ssoLoginHint
-		}
+	ae := core.AsAPIError(err)
+	if ae != nil && errors.Is(ae, core.ErrKubeAccess) {
+		return ae.Message
+	}
+	if ae != nil && ae.Kind == core.ErrUnauthenticated && m.conn != nil && m.conn.SSO != nil && !strings.Contains(text, ":login") {
+		return text + ssoLoginHint
 	}
 	return text
 }
