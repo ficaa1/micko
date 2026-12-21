@@ -52,19 +52,20 @@ func (c *Client) readList(ctx context.Context, ep endpoint, path string, query u
 	return c.kubePages(ctx, path, opts, limit, decode)
 }
 
-// The Kubernetes limit controls batch size. A zero caller limit collects the whole list.
+// Paged callers need every continuation to detect cycles across the whole refresh.
+// A zero caller limit collects the whole list here.
 func (c *Client) kubePages(ctx context.Context, path string, query url.Values, limit int64, decode func([]byte) (string, error)) error {
 	if core.PrimaryReadsOnly(ctx) {
 		return core.ErrInvalidf("cannot use a Kubernetes continuation for an Argo-only request")
 	}
 	batch, _ := strconv.ParseInt(query.Get("limit"), 10, 64)
+	if limit > 0 {
+		batch = min(batch, limit)
+	}
 	seen := map[string]bool{query.Get("continue"): true}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if limit > 0 {
-			batch = min(batch, limit)
 		}
 		query.Set("limit", strconv.FormatInt(batch, 10))
 		body, err := c.kube.Get(ctx, path+"?"+query.Encode())
@@ -82,13 +83,10 @@ func (c *Client) kubePages(ctx context.Context, path string, query url.Values, l
 		if seen[next] {
 			return core.ErrProtocalf("Kubernetes repeated a list continuation")
 		}
-		seen[next] = true
 		if limit > 0 {
-			limit -= batch
-			if limit == 0 {
-				return nil
-			}
+			return nil
 		}
+		seen[next] = true
 		query.Set("continue", next)
 	}
 }

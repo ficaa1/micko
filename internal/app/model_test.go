@@ -12,6 +12,7 @@ import (
 
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/testkit"
+	"github.com/ficaa1/micko/internal/ui/workflowlist"
 )
 
 // A fetched workflow is applied; one with a different UID is refused.
@@ -110,16 +111,16 @@ func (r *snapshotReader) SuspendedUIDs(context.Context, string, string) (map[str
 }
 
 func TestListSnapshotCollectsEveryPage(t *testing.T) {
+	refresh := func(m *Root) listLoadedMsg {
+		_, cmd := m.Update(workflowlist.RefreshListMsg{})
+		return cmd().(listLoadedMsg)
+	}
 	f := testkit.DemoReader(testkit.NewFakeClock(testkit.FixtureEpoch))
 	m := newRoot(f, "demo", time.Second)
 	m.deps.pageSize = 2
-	msgs := runCmd(m.startListGeneration())
-	if len(msgs) != 1 {
-		t.Fatalf("expected one listLoaded, got %d messages", len(msgs))
-	}
-	lm, ok := msgs[0].(listLoadedMsg)
-	if !ok || lm.Err != nil || !lm.Done {
-		t.Fatalf("msg = %#v", msgs[0])
+	lm := refresh(m)
+	if lm.Err != nil || !lm.Done {
+		t.Fatalf("msg = %#v", lm)
 	}
 	want := workflowsIn(f, "demo")
 	if len(lm.Page.Items) != want {
@@ -143,7 +144,7 @@ func TestListSnapshotCollectsEveryPage(t *testing.T) {
 				"next": {Items: []core.Summary{{Ref: core.Ref{UID: "other"}, Phase: "Running"}}, HasGateData: tc.hasGateData},
 			}}
 			m := newRoot(r, "ns", time.Second)
-			msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+			msg := refresh(m)
 			if msg.Err != nil || len(msg.Page.Items) != 2 || msg.Page.Items[0].Suspended != (tc.wantScans == 1) || r.scans != tc.wantScans {
 				t.Fatalf("snapshot = %+v, scans = %d", msg, r.scans)
 			}
@@ -164,7 +165,7 @@ func TestListSnapshotCollectsEveryPage(t *testing.T) {
 			cursor = page.Continue
 		}
 		m := newRoot(r, "ns", time.Second)
-		m.Update(runCmd(m.startListGeneration())[0])
+		m.Update(refresh(m))
 		m.Update(watchEventMsg{Event: core.WatchEvent{Type: core.WatchAdded, Summary: summary("new")}})
 		if got := len(m.listState.items); got != 5251 {
 			t.Fatalf("got %d workflows, want every page and the new run", got)
@@ -180,7 +181,7 @@ func TestListSnapshotCollectsEveryPage(t *testing.T) {
 		}
 		r.pages[cursor] = core.Page{Items: []core.Summary{workflowFixture("job").Summary}}
 		m := newRoot(r, "ns", time.Second)
-		msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+		msg := refresh(m)
 		if msg.Err != nil || len(msg.Page.Items) != 1 || msg.Page.Items[0].Ref.Name != "job" {
 			t.Fatalf("snapshot = %+v", msg)
 		}
@@ -190,7 +191,7 @@ func TestListSnapshotCollectsEveryPage(t *testing.T) {
 			"": {Continue: "a"}, "a": {Continue: "b"}, "b": {Continue: "a"},
 		}}
 		m := newRoot(r, "ns", time.Second)
-		msg := runCmd(m.startListGeneration())[0].(listLoadedMsg)
+		msg := refresh(m)
 		if msg.Err == nil || msg.Err.Kind != core.ErrProtocol || msg.Done {
 			t.Fatalf("snapshot = %+v", msg)
 		}

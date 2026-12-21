@@ -69,6 +69,7 @@ func decodeListPage(body []byte) (core.Page, error) {
 		return core.Page{}, fmt.Errorf("decode list page: %w", err)
 	}
 	page := core.Page{
+		HasGateData:     true,
 		Continue:        env.Metadata.Continue,
 		ResourceVersion: env.Metadata.ResourceVersion,
 		Items:           make([]core.Summary, 0, len(env.Items)),
@@ -77,6 +78,9 @@ func decodeListPage(body []byte) (core.Page, error) {
 		wf, err := decodeRawWorkflow(raw)
 		if err != nil {
 			return core.Page{}, fmt.Errorf("decode list item: %w", err)
+		}
+		if !wf.NodesAvailable && !core.FinishedPhase(wf.Summary.Phase) && !wf.Summary.Suspended {
+			page.HasGateData = false
 		}
 		page.Items = append(page.Items, wf.Summary)
 	}

@@ -190,6 +190,13 @@ func (r *fallbackReader) List(ctx context.Context, q core.Query) (core.Page, err
 	return r.Reader.List(ctx, q)
 }
 
+func (r *fallbackReader) Get(ctx context.Context, ref core.Ref) (core.Workflow, error) {
+	if r.denial != "" {
+		core.ReportKubeFallback(ctx, r.denial)
+	}
+	return r.Reader.Get(ctx, ref)
+}
+
 // A profile switch drops everything from the old connection.
 func TestSwitchProfileStartsAConnectionGeneration(t *testing.T) {
 	conn := &fakeConnector{}

@@ -216,6 +216,36 @@ func TestStreamLogsFallback(t *testing.T) {
 		})
 	}
 
+	t.Run("follow resumes a running pod after an early EOF", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const first = "2026-03-01T10:00:00Z first\n"
+			const next = "2026-03-01T10:00:01Z next\n"
+			k := &fakeKube{
+				get: func(context.Context, string) ([]byte, error) {
+					return []byte(`{"items":[` + pod + `]}`), nil
+				},
+				stream: func(_ context.Context, path string, read func(io.Reader) error) error {
+					if strings.Contains(path, "sinceTime=") {
+						return read(strings.NewReader(first + next))
+					}
+					return read(strings.NewReader(first))
+				},
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			defer cancel()
+			req := logRequest
+			req.Follow = true
+			var got []string
+			err := followingClient(t, k).StreamLogs(ctx, req, func(r core.LogRecord) error {
+				got = append(got, r.Content)
+				return nil
+			})
+			if !errors.Is(err, context.DeadlineExceeded) || strings.Join(got, ",") != "first,next" {
+				t.Fatalf("resumed logs = %v, %v", got, err)
+			}
+		})
+	})
+
 	t.Run("follow discovers new pods once", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			lists := 0

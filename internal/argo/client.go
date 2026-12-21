@@ -665,13 +665,14 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 		query.Set("listOptions.labelSelector", q.LabelSelector)
 	}
 	query.Set("fields", listFields)
-	var page core.Page
+	page := core.Page{HasGateData: true}
 	err := c.readList(ctx, endpointList, path, query, &fallback, q.Limit, func(body []byte) (string, error) {
 		batch, err := decodeListPage(body)
 		if err != nil {
 			return "", core.WrapAPIError(core.ErrProtocol, 0, "list: unparseable response (protocol mismatch; see docs/development.md)", err)
 		}
 		page.Items = append(page.Items, batch.Items...)
+		page.HasGateData = page.HasGateData && fallback.fromKube && batch.HasGateData
 		page.ResourceVersion, page.Continue = batch.ResourceVersion, batch.Continue
 		return batch.Continue, nil
 	})
@@ -686,12 +687,12 @@ func (c *Client) List(ctx context.Context, q core.Query) (core.Page, error) {
 			page.Continue = "argo:" + page.Continue
 		}
 	}
-	if !q.SkipGateScan && !fallback.fromKube {
+	if !q.SkipGateScan && !page.HasGateData {
 		if err := c.markSuspended(ctx, q, &page); err != nil {
 			return core.Page{}, err
 		}
+		page.HasGateData = true
 	}
-	page.HasGateData = fallback.fromKube || !q.SkipGateScan
 	return page, nil
 }
 

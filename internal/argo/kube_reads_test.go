@@ -14,6 +14,23 @@ import (
 )
 
 func TestKubernetesWorkflowPages(t *testing.T) {
+	t.Run("offloaded nodes still need the Argo gate scan", func(t *testing.T) {
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("listOptions.labelSelector") == "workflows.argoproj.io/completed!=true" {
+				_, _ = io.WriteString(w, `{"items":[{"metadata":{"uid":"job"},"status":{"nodes":{"gate":{"type":"Suspend","phase":"Running"}}}}]}`)
+				return
+			}
+			w.WriteHeader(http.StatusForbidden)
+		})
+		k := &fakeKube{get: func(context.Context, string) ([]byte, error) {
+			return []byte(`{"items":[{"metadata":{"uid":"job"},"status":{"phase":"Running","offloadNodeStatusVersion":"v1"}}]}`), nil
+		}}
+		c := newClientWith(t, Options{Server: srv.URL, Kubernetes: k})
+		p, err := c.List(t.Context(), core.Query{Namespace: "ns"})
+		if err != nil || len(p.Items) != 1 || !p.Items[0].Suspended {
+			t.Fatalf("expected a suspended workflow, got %+v, %v", p, err)
+		}
+	})
 	t.Run("no requested limit follows every batch and uses its node data", func(t *testing.T) {
 		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
 		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
@@ -32,7 +49,7 @@ func TestKubernetesWorkflowPages(t *testing.T) {
 			t.Fatalf("unexpected page %+v, %v", p, err)
 		}
 	})
-	t.Run("oversized responses shrink the same batch and respect the remaining limit", func(t *testing.T) {
+	t.Run("oversized responses shrink the same batch", func(t *testing.T) {
 		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
 		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
 			switch target {
@@ -41,17 +58,19 @@ func TestKubernetesWorkflowPages(t *testing.T) {
 			case path + "continue=next&limit=25":
 				return nil, core.WrapAPIError(core.ErrProtocol, 0, "oversized", core.ErrResponseTooLarge)
 			case path + "continue=next&limit=12":
-				return []byte(`{"metadata":{"continue":"later"}}`), nil
-			case path + "continue=later&limit=12":
-				return []byte(`{"metadata":{"continue":"last"}}`), nil
-			case path + "continue=last&limit=1":
 				return []byte(`{"metadata":{"continue":"more"},"items":[{"metadata":{"uid":"last"}}]}`), nil
 			}
 			t.Fatalf("unexpected workflow list %s", target)
 			return nil, nil
 		}}
 		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
-		p, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 50, SkipGateScan: true})
+		q := core.Query{Namespace: "ns", Limit: 50, SkipGateScan: true}
+		first, err := c.List(t.Context(), q)
+		if err != nil || first.Continue != "kube:next" {
+			t.Fatalf("first continuation = %q, %v", first.Continue, err)
+		}
+		q.Continue = first.Continue
+		p, err := c.List(t.Context(), q)
 		if err != nil || len(p.Items) != 1 || p.Items[0].Ref.UID != "last" || p.Continue != "kube:more" {
 			t.Fatalf("unexpected page %+v, %v", p, err)
 		}
@@ -67,7 +86,7 @@ func TestKubernetesWorkflowPages(t *testing.T) {
 			return fmt.Appendf(nil, `{"metadata":{"continue":%q}}`, token), nil
 		}}
 		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
-		_, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 75})
+		_, err := c.List(t.Context(), core.Query{Namespace: "ns"})
 		wantAPIError(t, err, core.ErrProtocol, "continuation")
 	})
 	t.Run("cancellation stops before the next batch", func(t *testing.T) {
@@ -85,22 +104,28 @@ func TestKubernetesWorkflowPages(t *testing.T) {
 			t.Fatalf("expected cancellation, got %v", err)
 		}
 	})
-	t.Run("full Kubernetes objects arrive in smaller batches", func(t *testing.T) {
+	t.Run("a paged refresh sees every Kubernetes continuation", func(t *testing.T) {
 		const path = "/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?"
 		k := &fakeKube{get: func(_ context.Context, target string) ([]byte, error) {
 			switch target {
 			case path + "limit=25":
-				return []byte(`{"metadata":{"continue":"next"},"items":[{"metadata":{"uid":"first"}}]}`), nil
-			case path + "continue=next&limit=5":
-				return []byte(`{"metadata":{"continue":"more"},"items":[{"metadata":{"uid":"last"}}]}`), nil
+				return []byte(`{"metadata":{"continue":"a"},"items":[{"metadata":{"uid":"first"}}]}`), nil
+			case path + "continue=a&limit=25":
+				return []byte(`{"metadata":{"continue":"b"}}`), nil
+			case path + "continue=b&limit=25":
+				return []byte(`{"metadata":{"continue":"a"}}`), nil
 			}
 			t.Fatalf("unexpected workflow list %s", target)
 			return nil, nil
 		}}
 		c := newClientWith(t, Options{Server: serveBody(t, 403, "").URL, Kubernetes: k})
-		p, err := c.List(t.Context(), core.Query{Namespace: "ns", Limit: 30, SkipGateScan: true})
-		if err != nil || len(p.Items) != 2 || p.Items[0].Ref.UID != "first" || p.Items[1].Ref.UID != "last" || p.Continue != "kube:more" || !p.HasGateData {
-			t.Fatalf("unexpected page %+v, %v", p, err)
+		q := core.Query{Namespace: "ns", Limit: 50, SkipGateScan: true}
+		for _, want := range []string{"kube:a", "kube:b", "kube:a"} {
+			page, err := c.List(t.Context(), q)
+			if err != nil || page.Continue != want || !page.HasGateData {
+				t.Fatalf("after %q got %+v, %v, want %q", q.Continue, page, err, want)
+			}
+			q.Continue = page.Continue
 		}
 	})
 	for name, viaKube := range map[string]bool{"Argo": false, "Kubernetes": true} {

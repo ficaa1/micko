@@ -1401,10 +1401,14 @@ func (m *Root) openWorkflow(ref core.Ref) tea.Cmd {
 	m.detailView.SetArchived(false)
 	delete(m.readSources, "detail")
 	delete(m.readSources, "explain")
-	if cached, ok := m.detailCache.get(ref); ok {
+	if entry, ok := m.detailCache.lookup(ref, false); ok {
+		cached := entry.wf
 		m.detailState = detailState{ref: ref, workflow: cached}
 		m.detailView.SetWorkflow(cached, m.deps.clock.Now())
 		if m.cachedWorkflowFresh(cached) {
+			if entry.source != nil {
+				m.readSources["detail"] = entry.source
+			}
 			return m.syncSections()
 		}
 		cmd := m.startDetailFetch()
@@ -1854,7 +1858,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 		}
 	}
 	if !st.dirty {
-		m.detailCache.put(msg.Workflow, st.archived)
+		m.detailCache.put(msg.Workflow, st.archived, m.readSources["detail"])
 		// Keep the list row in sync with the detail just read unless a newer
 		// watch update already arrived while this fetch was in flight.
 		if !st.archived {

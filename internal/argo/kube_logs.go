@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ficaa1/micko/internal/core"
@@ -113,7 +114,6 @@ func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *s
 				return err
 			}
 		}
-		var resume []*podCursor
 		for _, pod := range pods {
 			if !pod.matches(req) {
 				if req.PodName != "" {
@@ -126,17 +126,17 @@ func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *s
 			}
 			uid := pod.Metadata.UID
 			cursor, seen := cursors[uid]
-			if seen && !cursor.resume {
+			if seen && !cursor.resume.Swap(false) {
 				continue
 			}
 			if !seen {
 				cursor = &podCursor{}
 				cursors[uid] = cursor
 			}
-			cursor.resume = false
 			scope := req
 			scope.PodName = pod.Metadata.Name
-			scope.Follow = follow && !core.FinishedPhase(pod.Status.Phase)
+			running := follow && !core.FinishedPhase(pod.Status.Phase)
+			scope.Follow = running
 			if req.PodName != "" {
 				return c.readPodLogs(ctx, scope, cursor, send)
 			}
@@ -149,6 +149,8 @@ func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *s
 					}
 					_ = emitRecord(ctx, scope, "["+scope.PodName+": "+msg+"]", scope.PodName, c.now(), send)
 				}
+				// Publish the cursor only after its reader has stopped updating it.
+				cursor.resume.Store(running && !errors.Is(cursor.err, core.ErrKubeAccess))
 			}
 			if scope.Follow {
 				select {
@@ -160,7 +162,6 @@ func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *s
 					continue
 				default:
 					scope.Follow = false
-					resume = append(resume, cursor)
 				}
 			}
 			select {
@@ -177,9 +178,6 @@ func (c *Client) followPods(ctx context.Context, req core.LogRequest, streams *s
 		if !follow {
 			streams.Wait()
 			return podLogOutcome(cursors)
-		}
-		for _, cursor := range resume {
-			cursor.resume = cursor.err == nil
 		}
 		select {
 		case <-ctx.Done():
@@ -250,14 +248,14 @@ func (c *Client) logPods(ctx context.Context, req core.LogRequest) ([]logPod, er
 type podCursor struct {
 	stamp  time.Time
 	count  int
-	resume bool
+	resume atomic.Bool
 	err    error
 }
 
 func (c *Client) readPodLogs(ctx context.Context, req core.LogRequest, cursor *podCursor, send func(core.LogRecord) error) error {
-	skip := *cursor
-	if skip.count > 0 {
-		req.SinceTime = skip.stamp
+	stamp, skip := cursor.stamp, cursor.count
+	if skip > 0 {
+		req.SinceTime = stamp
 		req.TailLines = 0
 	}
 	path, err := kubePath("pods", req.Ref.Namespace, req.PodName, nil)
@@ -288,11 +286,11 @@ func (c *Client) readPodLogs(ctx context.Context, req core.LogRequest, cursor *p
 				}
 				content := string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")))
 				if err := emitRecord(ctx, req, content, req.PodName, c.now(), func(r core.LogRecord) error {
-					if r.SourceTime.Before(skip.stamp) {
+					if r.SourceTime.Before(stamp) {
 						return nil
 					}
-					if skip.count > 0 && r.SourceTime.Equal(skip.stamp) {
-						skip.count--
+					if skip > 0 && r.SourceTime.Equal(stamp) {
+						skip--
 						return nil
 					}
 					if !cursor.stamp.Equal(r.SourceTime) {
