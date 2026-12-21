@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -28,6 +29,7 @@ func BearerToken(s string) string {
 
 type SSO struct {
 	LoginURL string
+	webURL   *url.URL
 	profile  string
 	cacheKey string
 }
@@ -50,11 +52,11 @@ func NewSSO(profile, webURL, server string) (*SSO, error) {
 		return nil, errors.New("authMode sso requires webURL when server is loopback or uses plain HTTP")
 	}
 	redirect := strings.TrimSuffix(u.Path, "/") + "/userinfo"
-	u = u.JoinPath("oauth2/redirect")
-	u.RawQuery = "redirect=" + redirect
+	login := u.JoinPath("oauth2/redirect")
+	login.RawQuery = "redirect=" + redirect
 	// Profiles with the same name can point at different servers across config files.
-	key := sha256.Sum256([]byte(profile + "\x00" + server + "\x00" + u.String()))
-	return &SSO{LoginURL: u.String(), profile: profile, cacheKey: fmt.Sprintf("%x", key)}, nil
+	key := sha256.Sum256([]byte(profile + "\x00" + server + "\x00" + login.String()))
+	return &SSO{LoginURL: login.String(), webURL: u, profile: profile, cacheKey: fmt.Sprintf("%x", key)}, nil
 }
 
 // ParseSSOWebURL validates the browser address used for SSO.
@@ -89,6 +91,35 @@ func ParseSSOToken(input string) (string, error) {
 		return "", errPaste
 	}
 	return s, nil
+}
+
+var clipboardBlock = regexp.MustCompile(
+	`^export ARGO_SERVER='([^'\r\n]+)'[ \t]*\r?\n` +
+		`export ARGO_HTTP1=true[ \t]*\r?\n` +
+		`export ARGO_SECURE=(true|false)[ \t]*\r?\n` +
+		`export ARGO_BASE_HREF=([^\s]*)[ \t]*\r?\n` +
+		`export ARGO_TOKEN='Bearer (v2:[^'\r\n]+)'[ \t]*(?:\r?\n|$)`)
+
+// ClipboardToken accepts only a /userinfo block for the profile's browser address.
+func (s *SSO) ClipboardToken(input string) string {
+	m := clipboardBlock.FindStringSubmatch(input)
+	if m == nil || !tokenValue.MatchString(m[4]) {
+		return ""
+	}
+	u := s.webURL
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	if !strings.EqualFold(m[1], net.JoinHostPort(u.Hostname(), port)) ||
+		(m[2] == "true") != (u.Scheme == "https") ||
+		strings.Trim(m[3], "/") != strings.Trim(u.EscapedPath(), "/") {
+		return ""
+	}
+	return m[4]
 }
 
 func (s *SSO) path() (string, error) {

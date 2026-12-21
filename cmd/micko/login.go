@@ -27,6 +27,8 @@ func login(args []string, in *os.File, out io.Writer) int {
 	const usage = "usage: micko login [--config PATH] [--no-browser] [PROFILE | --profile NAME]"
 	fs.Usage = func() {
 		fmt.Fprintln(out, usage)
+		fmt.Fprintln(out, "Interactive login watches for a new Argo clipboard copy for up to three minutes.")
+		fmt.Fprintln(out, "Set MICKO_NO_CLIPBOARD=1 to paste manually.")
 		fs.PrintDefaults()
 	}
 	var positional []string
@@ -91,13 +93,7 @@ func loginProfile(profile, path string, noBrowser bool, in *os.File, out io.Writ
 		}
 	}
 	fmt.Fprintf(out, "Signing in to %q\n%s\n", cfg.ProfileName, sso.LoginURL)
-	if !noBrowser && browser.Open(sso.LoginURL) == nil {
-		fmt.Fprintln(out, "Opening the URL in your browser.")
-	} else {
-		fmt.Fprintln(out, "Open the URL above in your browser.")
-	}
-	fmt.Fprintln(out, `On Argo's /userinfo page, click "Copy to clipboard", then paste here and press Enter.`)
-	paste, err := readLoginPaste(in, out)
+	paste, err := readLoginInput(sso, noBrowser, in, out)
 	if err != nil {
 		return err
 	}
@@ -127,9 +123,20 @@ func loginProfile(profile, path string, noBrowser bool, in *os.File, out io.Writ
 	return nil
 }
 
-func readLoginPaste(in *os.File, out io.Writer) (string, error) {
-	if term.IsTerminal(in.Fd()) {
-		input := &shared.SecretInput{}
+func readLoginInput(sso *auth.SSO, noBrowser bool, in *os.File, out io.Writer) (string, error) {
+	interactive := term.IsTerminal(in.Fd())
+	if noBrowser || (!interactive && browser.Open(sso.LoginURL) != nil) {
+		fmt.Fprintln(out, "Open the URL above in your browser.")
+	} else {
+		fmt.Fprintln(out, "Opening the URL in your browser.")
+	}
+	fmt.Fprintln(out, `On Argo's /userinfo page, click "Copy to clipboard".`)
+	if interactive {
+		input := &shared.SecretInput{SSO: sso}
+		if !noBrowser {
+			input.OpenURL = browser.Open
+		}
+		defer input.Stop()
 		if _, err := tea.NewProgram(input, tea.WithInput(in), tea.WithOutput(out)).Run(); err != nil {
 			return "", err
 		}

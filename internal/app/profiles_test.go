@@ -407,6 +407,7 @@ func TestStartWithNoProfilesOpensSetup(t *testing.T) {
 
 func TestSSOLogin(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("MICKO_NO_CLIPBOARD", "1")
 	login, err := auth.NewSSO("prod", "", "https://argo.test")
 	if err != nil {
 		t.Fatal(err)
@@ -448,14 +449,15 @@ func TestSSOLogin(t *testing.T) {
 			t.Errorf("missing or repeated login guidance for %q", tc.message)
 		}
 	}
-	m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	_, begin := m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	deliver(m, begin)
 	const loginURL = "https://argo.test/oauth2/redirect?redirect=/userinfo"
 	if len(opened) != 1 || opened[0] != loginURL {
 		t.Fatal("login did not launch the profile's URL")
 	}
 	got := screen(m)
 	for _, want := range []string{"SSO login — prod", "1. Sign in in your browser", loginURL,
-		`2. Click "Copy to clipboard" on /userinfo`, "3. Paste here and press Enter",
+		`2. Click "Copy to clipboard" on /userinfo`, "Paste here and press Enter",
 		"Could not open a browser", "enter save  ctrl+o open browser  ctrl+y copy url  ctrl+u clear  esc cancel"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("login view is missing %q", want)
@@ -478,7 +480,7 @@ func TestSSOLogin(t *testing.T) {
 		t.Fatal("rejected paste did not show inline guidance")
 	}
 	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	if !strings.Contains(screen(m), "waiting for a paste") {
+	if !strings.Contains(screen(m), "Paste here and press Enter") {
 		t.Fatal("clear did not reset the masked input")
 	}
 	m.Update(tea.PasteMsg{Content: "export ARGO_TOKEN='Bearer v2:hidden'\nargo list"})
