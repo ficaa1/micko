@@ -91,7 +91,9 @@ For up to three minutes, micko checks the local clipboard for a new Argo
 export matching the profile's browser address, including its port and path
 prefix. It uses `pbpaste` on macOS, PowerShell on Windows, and `wl-paste`
 (Wayland), `xclip` or `xsel` (X11) on Linux. Set `MICKO_NO_CLIPBOARD=1` to
-disable these reads. SSH sessions and piped input skip them automatically.
+disable these reads. SSH sessions skip them automatically, as does
+`micko login` when you pipe in a token. In the interactive TUI, `Ctrl+L`
+can still check the clipboard when standard input is redirected.
 
 If sign-in doesn't finish, paste the whole block or the token into micko
 and press Enter. This can happen on macOS and Linux if the same block was
