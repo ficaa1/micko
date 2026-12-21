@@ -130,6 +130,11 @@ If micko can't read the clipboard, paste into the login prompt and press
 in again. See the [SSO guide](docs/usage.md#sign-in-with-sso) for clipboard
 tools and how to turn off automatic reading.
 
+If SSO can open a workflow but can't read its logs, press `P`, select the
+profile and press `e`. Press Enter on `fallbackKubeContext` and choose a context
+for the same cluster. With this [per-profile fallback](docs/usage.md#kubernetes-read-fallback),
+micko can use `kubectl` for denied reads. Actions always use SSO.
+
 ## Compatibility
 
 Tested live against Argo Workflows v4.1.2 on macOS arm64, through

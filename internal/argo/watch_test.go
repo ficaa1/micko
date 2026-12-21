@@ -198,6 +198,125 @@ func TestWatchRefusals(t *testing.T) {
 	}
 }
 
+// A denied watch can switch sources only before its first object.
+func TestWatchFallback(t *testing.T) {
+	const workflow = `{"type":"ADDED","object":{"metadata":{"name":"wf","uid":"w1","resourceVersion":"11"}}}`
+	const event = `{"type":"DELETED","object":` + podEventJSON + `}`
+	const denied = `{"error":{"code":7,"message":"forbidden"}}`
+	const bookmark = `{"type":"BOOKMARK","object":{"metadata":{"resourceVersion":"900"}}}`
+	for _, c := range []struct {
+		name         string
+		status       int
+		body, ns, rv string
+		events       bool
+		target       string
+		native, uid  string
+	}{
+		{"workflow", 401, "", "ns", "10", false,
+			"/apis/argoproj.io/v1alpha1/namespaces/ns/workflows?labelSelector=x%3Dy&resourceVersion=10&watch=true", workflow, "w1"},
+		{"all namespaces", 200, `{"error":{"grpcCode":16}}`, "", "10", false,
+			"/apis/argoproj.io/v1alpha1/workflows?labelSelector=x%3Dy&resourceVersion=10&watch=true", workflow, "w1"},
+		{"initial events", 403, "", "ns", "", true,
+			"/api/v1/namespaces/ns/events?fieldSelector=involvedObject.kind%3DPod&resourceVersion=0&watch=true", event, "e1"},
+		{"resumed events", 200, ": keepalive\n" + denied, "ns", "400", true,
+			"/api/v1/namespaces/ns/events?fieldSelector=involvedObject.kind%3DPod&resourceVersion=400&watch=true", event, "e1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cl := newClientWith(t, Options{
+				Server: serveBody(t, c.status, c.body).URL,
+				Kubernetes: &fakeKube{stream: func(ctx context.Context, path string, read func(io.Reader) error) error {
+					if path != c.target {
+						t.Errorf("watch request = %s, want %s", path, c.target)
+					}
+					return read(strings.NewReader(c.native + "\n" + bookmark))
+				}},
+			})
+			var err error
+			var uids []string
+			if c.events {
+				err = cl.WatchEvents(t.Context(), core.EventWatchRequest{Namespace: c.ns, FieldSelector: "involvedObject.kind=Pod", ResourceVersion: c.rv}, func(e core.Event) error {
+					if !e.Deleted {
+						t.Error("event lost its deletion marker")
+					}
+					uids = append(uids, e.UID)
+					return nil
+				})
+			} else {
+				err = cl.Watch(t.Context(), core.WatchRequest{Namespace: c.ns, LabelSelector: "x=y", ResourceVersion: c.rv}, func(e core.WatchEvent) error {
+					if e.Type != core.WatchBookmark {
+						uids = append(uids, e.Summary.Ref.UID)
+					}
+					return nil
+				})
+			}
+			var we *core.WatchError
+			if !errors.As(err, &we) || we.Kind != core.WatchEnded || we.LastResourceVersion != "900" || strings.Join(uids, ",") != c.uid {
+				t.Fatalf("watch = %v, %v, want %s and a clean end at 900", uids, err, c.uid)
+			}
+		})
+	}
+
+	t.Run("Kubernetes rejects credentials after a bookmark", func(t *testing.T) {
+		cl := newClientWith(t, Options{
+			Server: serveBody(t, 403, "").URL,
+			Kubernetes: &fakeKube{stream: func(_ context.Context, _ string, read func(io.Reader) error) error {
+				return read(strings.NewReader(bookmark + "\n" + `{"type":"ERROR","object":{"code":401}}`))
+			}},
+		})
+		err := cl.Watch(t.Context(), core.WatchRequest{Namespace: "ns"}, func(core.WatchEvent) error { return nil })
+		wantAPIError(t, err, core.ErrUnauthenticated, "kube context")
+		var we *core.WatchError
+		if !errors.Is(err, core.ErrKubeAccess) || !errors.As(err, &we) || we.LastResourceVersion != "900" {
+			t.Errorf("got %v, want a Kubernetes denial at 900", err)
+		}
+	})
+	t.Run("kubectl fails after a bookmark", func(t *testing.T) {
+		cl := newClientWith(t, Options{
+			Server: serveBody(t, 403, "").URL,
+			Kubernetes: &fakeKube{stream: func(ctx context.Context, path string, read func(io.Reader) error) error {
+				_ = read(strings.NewReader(bookmark))
+				return core.NewAPIError(core.ErrUnavailable, 0, "kubectl failed")
+			}},
+		})
+		err := cl.WatchEvents(t.Context(), core.EventWatchRequest{Namespace: "ns", ResourceVersion: "10"}, func(core.Event) error { return nil })
+		wantAPIError(t, err, core.ErrUnavailable, "kubectl failed")
+		var we *core.WatchError
+		if !errors.As(err, &we) || we.LastResourceVersion != "900" {
+			t.Errorf("got %v, want watch error at 900", err)
+		}
+	})
+	unexpected := &fakeKube{stream: func(context.Context, string, func(io.Reader) error) error {
+		return errors.New("unexpected Kubernetes watch")
+	}}
+	stop := core.NewAPIError(core.ErrForbidden, 0, "consumer stopped")
+	for _, c := range []struct {
+		name   string
+		status int
+		body   string
+		stop   error
+		kind   core.ErrorKind
+		rv     string
+	}{
+		{"login page", 503, "<html>login</html>", nil, core.ErrUnauthenticated, "10"},
+		{"late denial", 200, workflow + "\n" + denied, nil, core.ErrForbidden, "11"},
+		{"consumer error", 200, workflow, stop, core.ErrForbidden, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cl := newClientWith(t, Options{Server: serveBody(t, c.status, c.body).URL, Kubernetes: unexpected})
+			err := cl.Watch(t.Context(), core.WatchRequest{Namespace: "ns", ResourceVersion: "10"}, func(core.WatchEvent) error { return c.stop })
+			wantAPIError(t, err, c.kind, "")
+			var we *core.WatchError
+			if c.stop != nil {
+				if err != c.stop {
+					t.Errorf("got %v, want the callback error", err)
+				}
+			} else if !errors.As(err, &we) || we.LastResourceVersion != c.rv {
+				t.Errorf("got %v, want watch error at %s", err, c.rv)
+			}
+		})
+	}
+}
+
 // A quiet watch survives the dial timeout until its context is canceled.
 func TestWatchesEndOnCancel(t *testing.T) {
 	cases := []struct {

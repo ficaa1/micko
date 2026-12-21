@@ -49,13 +49,15 @@ there. The pages workflow builds and publishes it with the site.
 
 The app uses Bubble Tea v2 and a standard-library HTTP adapter for Argo's REST
 API. It has no generated Argo SDK or in-process Kubernetes client. Kubernetes
-access for managed forwarding goes through `kubectl`.
+access for managed forwarding and optional SSO read fallback goes through
+`kubectl`.
 
 | Package | Responsibility |
 | --- | --- |
 | `cmd/micko` | Flags, config, connection setup and process lifecycle |
 | `internal/config`, `internal/setup` | Profile validation, guided creation and YAML-preserving persistence |
 | `internal/session`, `internal/portforward` | Connection ownership, bounded read-only checks and port-forward recovery |
+| `internal/kube` | Kubeconfig discovery, client credentials and read-only Kubernetes API access through `kubectl` |
 | `internal/core` | Reader, Watcher and Actioner interfaces, the optional listers of the other kinds and the archive; workflow, cron workflow and template types and errors |
 | `internal/cronexpr` | The controller's cron dialect: parsing and next run times in a time zone |
 | `internal/argo` | REST transport, pagination, watch/log parsing, pod resolution and mutations |
@@ -72,9 +74,9 @@ live in [ci.yml](../.github/workflows/ci.yml).
 - Workflow identity includes namespace, name and UID. Detail requests pass the
   selected UID; mutations perform an identity preflight but cannot impose a
   server-side UID precondition on name-addressed action endpoints.
-- Continuation tokens and resource versions are opaque. The app rejects stale
-  async responses and marks incomplete snapshots rather than silently treating
-  them as complete.
+- Continuation tokens and resource versions are opaque. Live lists follow
+  continuations until the server finishes. A repeated token fails the refresh
+  and the app keeps its last good snapshot.
 - List and detail use `/api/v1/workflows/{namespace}` and its `/{name}` child.
   Watch uses `/api/v1/workflow-events/{namespace}`. Logs use workflow or pod
   `/log` endpoints. Configured base paths are preserved.
@@ -111,6 +113,14 @@ live in [ci.yml](../.github/workflows/ci.yml).
 - Watch and log parsers accept JSON-lines and SSE envelopes, including in-band
   errors after HTTP 200. Stream cancellation is distinct from transport failure.
   Watch recovery belongs to the app; expired resource versions require a relist.
+- With `fallbackKubeContext` on an SSO profile, a denied read can use
+  `kubectl get --raw` for the corresponding live resource. A paginated read
+  keeps the source that issued its first continuation. Oversized Kubernetes
+  pages retry with a smaller batch. A stream can switch only before its first
+  record. Action checks stay with the writer.
+- Workflow logs use separate pools for continuous streams and finite reads.
+  A pod without a free stream slot resumes on the next poll using its last
+  timestamp and the number of lines already delivered at that timestamp.
 - Resume, Suspend, Retry, Resubmit, Stop and Terminate use the PUT
   `/api/v1/workflows/{namespace}/{name}/{action}` endpoints; Delete uses
   DELETE `/api/v1/workflows/{namespace}/{name}` with no body. The server builds

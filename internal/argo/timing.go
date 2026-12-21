@@ -101,14 +101,14 @@ func (t *requestTimer) fail() {
 }
 
 // Body reads belong to the request's duration.
-func (t *requestTimer) track(resp *http.Response) {
+func (t *requestTimer) track(ctx context.Context, resp *http.Response) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	t.status = resp.StatusCode
 	t.mu.Unlock()
-	resp.Body = &timedBody{ReadCloser: resp.Body, t: t}
+	resp.Body = &timedBody{ReadCloser: resp.Body, t: t, ctx: ctx}
 }
 
 func (t *requestTimer) emit(failed bool) {
@@ -126,7 +126,8 @@ func (t *requestTimer) emit(failed bool) {
 // Timings end at EOF, a read error, or Close so deferred cleanup cannot extend a completed request.
 type timedBody struct {
 	io.ReadCloser
-	t *requestTimer
+	t   *requestTimer
+	ctx context.Context
 }
 
 func (b *timedBody) Read(p []byte) (int, error) {
@@ -145,6 +146,6 @@ func (b *timedBody) Read(p []byte) (int, error) {
 
 func (b *timedBody) Close() error {
 	err := b.ReadCloser.Close()
-	b.t.emit(false)
+	b.t.emit(err != nil || b.ctx.Err() != nil)
 	return err
 }

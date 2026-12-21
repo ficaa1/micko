@@ -93,24 +93,18 @@ func (c *Client) StreamLogs(ctx context.Context, req core.LogRequest, cb func(co
 		// Allow for clock skew between the client and the cluster's nodes.
 		query.Set("logOptions.sinceSeconds", strconv.FormatInt(max(1, seconds+60), 10))
 	}
-	httpReq, err := c.newRequest(ctx, path, query)
-	if err != nil {
+	denied, err := c.tryStream(ctx, endpointLogs, path, query, func(resp *http.Response) (bool, error) {
+		delivered := false
+		err := consumeLogStream(ctx, resp.Body, req, headerGet(resp, "Content-Type"), c.now, func(r core.LogRecord) error {
+			delivered = true
+			return cb(r)
+		})
+		return delivered, err
+	})
+	if !denied {
 		return err
 	}
-	resp, err := c.do(ctx, httpReq, endpointLogs)
-	if err != nil {
-		return err
-	}
-	defer drainAndClose(resp.Body)
-
-	if resp.StatusCode != http.StatusOK {
-		// An error before any chunk arrives as a plain HTTP error.
-		return mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-
-	// A login page served with 200 by an SSO proxy is caught inside the parser,
-	// which reports it as such rather than as a protocol error.
-	return consumeLogStream(ctx, resp.Body, req, headerGet(resp, "Content-Type"), c.now, cb)
+	return c.streamKubeLogs(ctx, req, cb)
 }
 
 // consumeLogStream parses the response body chunk-by-chunk, dispatching
@@ -150,6 +144,14 @@ func consumeLogStream(
 				return serr
 			}
 		}
+		if parser.byteOverflow {
+			// Oversized single line: drop with a visible marker, keep the
+			// stream usable (bounded memory).
+			if err := emitRecord(ctx, req, oversizeRecordMarker, req.PodName, now(), cb); err != nil {
+				return err
+			}
+			parser.resetAfterOversize()
+		}
 		if errors.Is(readErr, io.EOF) {
 			// The final record may lack its trailing newline, so parse what is left at
 			// EOF; anything incomplete is a protocol error.
@@ -161,14 +163,6 @@ func consumeLogStream(
 			// mid-stream close without error chunk stays ambiguous but
 			// ends cleanly here).
 			return nil
-		}
-		if parser.byteOverflow {
-			// Oversized single line: drop with a visible marker, keep the
-			// stream usable (bounded memory).
-			if err := emitRecord(ctx, req, oversizeRecordMarker, req.PodName, now(), cb); err != nil {
-				return err
-			}
-			parser.resetAfterOversize()
 		}
 	}
 }
@@ -361,27 +355,16 @@ func emitRecord(ctx context.Context, req core.LogRequest, content, podName strin
 	return cb(rec)
 }
 
-// readStreamLine reads one \\n-terminated line, bounding its length. When a
-// line exceeds maxLogRecordBytes it consumes through the end of the line
-// and reports overflow via the parser flag set by the caller's loop (the
-// reader cap is enforced here by returning the oversized remainder info as
-// an error-free long line).
+// Preserve room for SSE framing and one byte past the payload limit.
 func readStreamLine(reader *bufio.Reader) ([]byte, error) {
+	const limit = maxLogRecordBytes + len("data: ") + 1
 	var out []byte
 	for {
 		chunk, err := reader.ReadSlice('\n')
-		out = append(out, chunk...)
-		if err == nil {
-			// Includes the newline; caller strips.
-			return out, nil
+		out = append(out, chunk[:min(len(chunk), limit-len(out))]...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return out, err
 		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue // keep assembling a long line (bounded by caller cap)
-		}
-		if errors.Is(err, io.EOF) {
-			return out, io.EOF
-		}
-		return out, err
 	}
 }
 

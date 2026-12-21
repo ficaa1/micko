@@ -29,7 +29,7 @@ func TestBodyFitsTheHeightThroughResizes(t *testing.T) {
 }
 
 // A notice explains an empty stream, wrapped to the pane, and goes as soon
-// as a line is retained. An error takes its place on the status line.
+// as a line is retained. An error takes its place.
 func TestNoticeOnlyWhileEmpty(t *testing.T) {
 	m := NewModel(testRef(), "pod-1", "main")
 	m.SetSize(40, 20)
@@ -51,9 +51,31 @@ func TestNoticeOnlyWhileEmpty(t *testing.T) {
 
 	e := NewModel(testRef(), "pod-1", "main")
 	e.SetNotice("no log lines")
-	e.SetError("stream failed")
+	e.SetSize(58, 8)
+	e.SetError("sign in to the fallback kube context")
+	if rows := e.BodyLines(); len(rows) < 2 || !strings.Contains(rows[1], "sign in to the fallback kube context") || ansi.StringWidth(rows[1]) > 58 {
+		t.Fatalf("hidden log error: %v", rows)
+	}
 	if strings.Contains(strings.Join(e.BodyLines(), "\n"), "no log lines") {
 		t.Fatal("the notice was shown beside an error")
+	}
+}
+
+func TestLogSourceInTitle(t *testing.T) {
+	m := testModel(t)
+	m.ApplyRecords([]core.LogRecord{rec("from Argo")})
+	if got := m.PaneTitle(); got != "Logs wf-1" {
+		t.Fatal(got)
+	}
+	r := rec("from Kubernetes")
+	r.KubeContext = "personal"
+	m.ApplyRecords([]core.LogRecord{r})
+	cached := testModel(t)
+	cached.RestoreTranscript(m.SnapshotTranscript())
+	for _, pane := range []*Model{m, cached} {
+		if got := pane.PaneTitle(); got != "Logs wf-1 · kubectl personal" {
+			t.Errorf("log title = %q", got)
+		}
 	}
 }
 

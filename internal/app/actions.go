@@ -113,6 +113,7 @@ func getSummary(ctx context.Context, reader core.Reader, ref core.Ref) (core.Sum
 // run preflights one request, sends it exactly once and reads it back. It is
 // a whole single action and one step of a bulk one.
 func (x actionExec) run(ctx context.Context, req core.ActionRequest) (core.ActionResult, error) {
+	ctx = core.WithPrimaryReads(ctx)
 	// A failure before the send changed nothing, so the outcome is refused.
 	actual, err := getSummary(ctx, x.reader, req.Ref)
 	if err != nil {

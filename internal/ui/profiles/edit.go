@@ -97,6 +97,8 @@ func (e *profileEdit) fields() []editField {
 	fields := []editField{{label: "name", value: &e.name}, {label: "authMode", value: &p.AuthMode, choices: []string{"kube", "sso", "token", "server"}}}
 	if p.AuthMode == "token" || p.AuthMode == "" {
 		fields = append(fields, editField{label: "tokenEnv", value: &p.TokenEnv}, editField{label: "tokenFile", value: &p.TokenFile})
+	} else if p.AuthMode == "sso" {
+		fields = append(fields, editField{label: "fallbackKubeContext", value: &p.FallbackKubeContext})
 	}
 	return append(fields, []editField{
 		{label: "webURL", value: &p.WebURL},
@@ -120,6 +122,8 @@ func (f editField) display(global bool) string {
 		switch {
 		case f.label == "authMode":
 			return "token"
+		case f.label == "fallbackKubeContext":
+			return "(off)"
 		case f.label == "currentProfile":
 			return "(none)"
 		case f.label == "refreshInterval":
@@ -146,11 +150,7 @@ func (m *Model) updateEdit(msg tea.Msg) tea.Cmd {
 		case "esc":
 			e.typing = false
 		case "enter":
-			if e.input != *f.value {
-				*f.value = e.input
-				e.dirty = true
-			}
-			e.typing, e.warning, e.discardArmed = false, "", false
+			e.apply(f, e.input)
 		default:
 			if editText(&e.input, msg) {
 				e.warning, e.discardArmed = "", false
@@ -181,6 +181,9 @@ func (m *Model) updateEdit(msg tea.Msg) tea.Cmd {
 	case "down", "ctrl+n", "j":
 		e.cursor = (e.cursor + 1) % len(fields)
 	case "enter", "space", "left", "right":
+		if f.label == "fallbackKubeContext" {
+			return m.pickFallback(*f.value)
+		}
 		if f.choices == nil {
 			if action == "enter" {
 				e.typing, e.input = true, *f.value
@@ -218,6 +221,14 @@ func (m *Model) updateEdit(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+func (e *editForm) apply(f editField, value string) {
+	if value != *f.value {
+		*f.value = value
+		e.dirty = true
+	}
+	e.typing, e.warning, e.discardArmed = false, "", false
+}
+
 func (m *Model) closeEdit() {
 	if m.edit.standalone {
 		m.Close()
@@ -251,6 +262,9 @@ func (e *profileEdit) saveCosmetic(m *Model) (tea.Msg, error) {
 
 func (e *profileEdit) save(m *Model) (tea.Msg, error) {
 	p := e.profile
+	if p.AuthMode != "sso" {
+		p.FallbackKubeContext = ""
+	}
 	p.RemotePort = 0
 	if port := strings.TrimSpace(e.port); port != "" {
 		n, err := strconv.Atoi(port)

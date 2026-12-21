@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.5
+
+- Run `micko login` or press `Ctrl+L`, sign in, then click **Copy to
+  clipboard** on Argo’s `/userinfo` page. For up to three minutes, micko
+  watches for a new copy that matches the profile’s browser address and
+  saves the token automatically. You can still paste manually. Set
+  `MICKO_NO_CLIPBOARD=1` to turn off clipboard reads.
+- SSO profiles can use `kubectl` to read from Kubernetes when Argo returns
+  a 401 or 403. This is off by default. To enable it, press `P`, select
+  your profile, press `e` and choose a `fallbackKubeContext` for the same
+  cluster. The header or log title shows the context in use. Actions,
+  identity checks and archive reads stay on Argo.
+- Workflow logs through Kubernetes follow pods that start later and resume
+  interrupted streams without replaying lines. Up to five pods stream live.
+  micko checks the rest for new lines every five seconds.
+- Live workflow lists now load past 5,000 runs. Large lists can take longer
+  and use more memory. If the server repeats a page token, micko keeps the
+  last successful list.
+
 ## 0.9.4
 
 - Browser SSO login. Run `micko login PROFILE`, or press `Ctrl+L` (or type

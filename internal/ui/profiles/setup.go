@@ -89,6 +89,7 @@ const (
 	stepCA
 	stepFailed
 	stepName
+	stepFallback
 )
 
 // requestTimeout bounds one kubectl call or one probe, port-forward included.
@@ -106,8 +107,7 @@ var authDescriptions = map[string]string{
 	"server": "no bearer token",
 }
 
-// wizard is the new-profile flow: context, server, namespace, a probe that
-// finds out what auth and TLS the server needs, then a name.
+// The profile editor reuses the setup wizard's context list for SSO read fallback.
 type wizard struct {
 	step step
 	// busy is a request in flight; seq drops the replies of abandoned ones.
@@ -132,7 +132,7 @@ type wizard struct {
 	connected string
 }
 
-// SetSetup enables the wizard. Without it the picker only lists profiles.
+// SetSetup enables profile setup and kube context discovery.
 func (m *Model) SetSetup(s Setup) { m.setup = s }
 
 // InSetup reports whether the wizard owns the dialog, so esc steps back
@@ -140,7 +140,23 @@ func (m *Model) SetSetup(s Setup) { m.setup = s }
 func (m *Model) InSetup() bool { return m.open && m.w.step != stepOff }
 
 func (m *Model) startSetup() tea.Cmd {
-	m.w = wizard{step: stepContext}
+	m.w = wizard{step: stepContext, seq: m.w.seq}
+	return m.readContexts()
+}
+
+func (m *Model) pickFallback(saved string) tea.Cmd {
+	m.w = wizard{step: stepFallback, seq: m.w.seq, options: []string{""}}
+	if saved != "" {
+		m.w.options = append(m.w.options, saved)
+		m.w.cursor = 1
+	}
+	if m.setup == nil {
+		return nil
+	}
+	return m.readContexts()
+}
+
+func (m *Model) readContexts() tea.Cmd {
 	return m.request(func(ctx context.Context, s Setup) func(*Model) tea.Cmd {
 		names, current, err := s.KubeContexts(ctx)
 		return func(m *Model) tea.Cmd {
@@ -149,7 +165,18 @@ func (m *Model) startSetup() tea.Cmd {
 			if err == nil && len(names) == 0 {
 				m.w.detail = "the kubeconfig has no contexts"
 			}
-			m.showList(m.w.contexts, current)
+			if m.w.step == stepFallback {
+				selected := m.filtered()[m.w.cursor]
+				pinned := m.w.options
+				for _, name := range names {
+					if !slices.Contains(pinned, name) {
+						m.w.options = append(m.w.options, name)
+					}
+				}
+				m.w.cursor = slices.Index(m.filtered(), selected)
+			} else {
+				m.showList(m.w.contexts, current)
+			}
 			return nil
 		}
 	})
@@ -195,11 +222,19 @@ func (m *Model) showList(options []string, want string) {
 }
 
 func (m *Model) filtered() []string {
-	q := strings.ToLower(strings.TrimSpace(m.w.input))
+	typed := strings.TrimSpace(m.w.input)
+	q := strings.ToLower(typed)
 	var rows []string
 	for _, o := range m.w.options {
 		if q == "" || strings.Contains(strings.ToLower(o), q) {
 			rows = append(rows, o)
+		}
+	}
+	if m.w.step == stepFallback && typed != "" {
+		if i := slices.Index(rows, typed); i >= 0 {
+			rows[0], rows[i] = rows[i], rows[0]
+		} else {
+			rows = append(rows, typed)
 		}
 	}
 	return rows
@@ -207,7 +242,7 @@ func (m *Model) filtered() []string {
 
 func (m *Model) updateSetup(msg tea.Msg) tea.Cmd {
 	if paste, ok := msg.(tea.PasteMsg); ok {
-		if !m.w.busy {
+		if !m.w.busy || m.w.step == stepFallback {
 			m.w.input += strings.TrimSpace(paste.Content)
 			m.w.cursor = 0
 		}
@@ -221,7 +256,7 @@ func (m *Model) updateSetup(msg tea.Msg) tea.Cmd {
 	if s == "esc" {
 		return m.back()
 	}
-	if m.w.busy {
+	if m.w.busy && m.w.step != stepFallback {
 		return nil
 	}
 	if s == "ctrl+a" && (m.w.step == stepName || m.w.step == stepFailed || m.w.step == stepToken || m.w.step == stepWebURL) {
@@ -244,26 +279,24 @@ func (m *Model) updateSetup(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
-	list := m.w.step == stepContext || m.w.step == stepServer || m.w.step == stepNamespace || m.w.step == stepAuth
 	switch s {
 	case "enter":
 		return m.submit()
 	case "up", "ctrl+p", "down", "ctrl+n":
-		if n := len(m.filtered()); list && n > 0 {
+		switch m.w.step {
+		case stepContext, stepServer, stepNamespace, stepAuth, stepFallback:
+			n := len(m.filtered())
+			if n == 0 {
+				return nil
+			}
 			delta := 1
 			if s == "up" || s == "ctrl+p" {
 				delta = n - 1
 			}
 			m.w.cursor = (m.w.cursor + delta) % n
 		}
-	case "backspace":
-		if r := []rune(m.w.input); len(r) > 0 {
-			m.w.input = string(r[:len(r)-1])
-			m.w.cursor = 0
-		}
 	default:
-		if key.Text != "" {
-			m.w.input += key.Text
+		if editText(&m.w.input, msg) {
 			m.w.cursor = 0
 		}
 	}
@@ -276,6 +309,8 @@ func (m *Model) back() tea.Cmd {
 	m.stopRequest()
 	m.w.detail = ""
 	switch m.w.step {
+	case stepFallback:
+		m.w = wizard{seq: m.w.seq}
 	case stepContext:
 		m.w = wizard{seq: m.w.seq}
 		m.applyFilter()
@@ -305,6 +340,9 @@ func (m *Model) submit() tea.Cmd {
 	text := strings.TrimSpace(m.w.input)
 	m.w.detail = ""
 	switch m.w.step {
+	case stepFallback:
+		m.edit.apply(m.edit.fields()[m.edit.cursor], chosen)
+		return m.back()
 	case stepContext:
 		if chosen == "" {
 			return nil
@@ -494,6 +532,9 @@ func errText(err error) string {
 }
 
 func (m *Model) setupHints() string {
+	if m.w.step == stepFallback {
+		return "type to filter or name one  ↑↓ move  enter choose  esc revert"
+	}
 	if m.w.busy {
 		return "esc back"
 	}
@@ -514,6 +555,19 @@ func (m *Model) setupHints() string {
 
 func (m *Model) setupLines() []string {
 	th := m.theme
+	if m.w.step == stepFallback {
+		lines := []string{
+			th.Title.Render("SSO read fallback"),
+			th.Dim.Render("Choose a context on the same cluster. Actions stay on SSO."),
+		}
+		if m.w.busy {
+			lines = append(lines, th.Dim.Render("reading the kubeconfig…"))
+		} else if m.w.detail != "" {
+			lines = append(lines, th.Warning.Render(m.w.detail))
+		}
+		lines = append(lines, "filter: "+shared.Sanitize(m.w.input)+"_")
+		return m.listLines(lines)
+	}
 	d := m.w.draft
 	lines := []string{th.Title.Render("new profile")}
 	field := func(label, value string) {
@@ -566,23 +620,7 @@ func (m *Model) setupLines() []string {
 				th.Dim.Render("micko looks for the labels and names the Argo manifests and Helm chart use"))
 		}
 		input("filter")
-		rows := m.filtered()
-		for i, r := range rows {
-			row := "  " + shared.Sanitize(r)
-			switch {
-			case m.w.step == stepContext && r == m.w.current:
-				row += th.Muted.Render("  (current)")
-			case m.w.step == stepAuth:
-				row += th.Dim.Render(" — " + authDescriptions[r])
-			}
-			if i == m.w.cursor {
-				row = th.SelectRow(row, m.width)
-			}
-			lines = append(lines, row)
-		}
-		if typed := strings.TrimSpace(m.w.input); len(rows) == 0 && typed != "" && m.w.step == stepNamespace {
-			lines = append(lines, th.Dim.Render("enter uses "+shared.Sanitize(typed)))
-		}
+		return m.listLines(lines)
 	case stepCheck:
 		lines = append(lines, "forwarding to "+shared.Sanitize(d.Server.String())+" and checking the server…",
 			th.Dim.Render("a port-forward can take a few seconds"))
@@ -613,6 +651,38 @@ func (m *Model) setupLines() []string {
 		if m.configPath != "" {
 			lines = append(lines, "", th.Dim.Render("saved to "+shared.Sanitize(m.configPath)))
 		}
+	}
+	return lines
+}
+
+func (m *Model) listLines(lines []string) []string {
+	th := m.theme
+	rows := m.filtered()
+	typed := strings.TrimSpace(m.w.input)
+	if len(rows) == 0 && typed != "" && m.w.step == stepNamespace {
+		return append(lines, th.Dim.Render("enter uses "+shared.Sanitize(typed)))
+	}
+	count := len(rows)
+	if m.height > 0 {
+		count = min(count, max(1, m.height-len(lines)))
+	}
+	first := min(max(0, m.w.cursor-count/2), len(rows)-count)
+	for i, r := range rows[first : first+count] {
+		row := "  " + shared.Sanitize(r)
+		switch {
+		case m.w.step == stepFallback && r == "":
+			row += "(off) — SSO only"
+		case m.w.step == stepFallback && r == typed && !slices.Contains(m.w.options, r):
+			row += th.Dim.Render("  (use typed name)")
+		case (m.w.step == stepContext || m.w.step == stepFallback) && r == m.w.current:
+			row += th.Muted.Render("  (current)")
+		case m.w.step == stepAuth:
+			row += th.Dim.Render(" — " + authDescriptions[r])
+		}
+		if first+i == m.w.cursor {
+			row = th.SelectRow(row, m.width)
+		}
+		lines = append(lines, row)
 	}
 	return lines
 }

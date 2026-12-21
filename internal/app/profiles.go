@@ -93,6 +93,7 @@ func (m *Root) Adopt(c *Connection) {
 	}
 	m.stopLogin()
 	m.conn = c
+	m.readSources = nil
 	m.deps.reader = c.Reader
 	m.dropWatches()
 	m.deps.watcher, _ = c.Reader.(core.Watcher)
@@ -328,6 +329,7 @@ func (m *Root) handleProfileConnected(msg profileConnectedMsg) tea.Cmd {
 // resetRoutes drops everything the previous connection produced, so one
 // cluster's workflows never show under another's name.
 func (m *Root) resetRoutes() {
+	m.readSources = nil
 	m.route = RouteList
 	m.selection = core.Ref{}
 	m.bulk = nil

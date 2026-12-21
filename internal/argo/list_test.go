@@ -106,6 +106,10 @@ func TestListMarksSuspendedWorkflows(t *testing.T) {
 				if isGateScan(r) {
 					scanSelector = r.URL.Query().Get("listOptions.labelSelector")
 					scanLimit = r.URL.Query().Get("listOptions.limit")
+					if r.URL.Query().Get("listOptions.continue") == "" {
+						_, _ = io.WriteString(w, `{"metadata":{"continue":"next"},"items":[]}`)
+						return
+					}
 					_, _ = io.WriteString(w, gates)
 					return
 				}
@@ -384,11 +388,15 @@ func TestListNamespaces(t *testing.T) {
 					return
 				}
 				listed = true
-				if r.URL.Path != "/api/v1/workflows/" || r.URL.Query().Get("fields") != "items.metadata.namespace" {
+				if r.URL.Path != "/api/v1/workflows/" || r.URL.Query().Get("fields") != "metadata.continue,items.metadata.namespace" {
 					t.Errorf("list = %s, want the cluster-wide list of namespaces alone", r.URL)
 				}
 				w.WriteHeader(c.listStatus)
-				_, _ = io.WriteString(w, `{"items":[{"metadata":{"namespace":"b-ns"}},{"metadata":{"namespace":"a-ns"}},{"metadata":{"namespace":"b-ns"}}]}`)
+				if r.URL.Query().Get("listOptions.continue") == "" {
+					_, _ = io.WriteString(w, `{"metadata":{"continue":"next"},"items":[{"metadata":{"namespace":"b-ns"}}]}`)
+					return
+				}
+				_, _ = io.WriteString(w, `{"items":[{"metadata":{"namespace":"a-ns"}},{"metadata":{"namespace":"b-ns"}}]}`)
 			})
 			names, note, err := newTestClient(t, srv).ListNamespaces(context.Background())
 			if (err != nil) != c.wantErr || listed != c.listed {

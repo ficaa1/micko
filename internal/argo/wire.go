@@ -69,6 +69,7 @@ func decodeListPage(body []byte) (core.Page, error) {
 		return core.Page{}, fmt.Errorf("decode list page: %w", err)
 	}
 	page := core.Page{
+		HasGateData:     true,
 		Continue:        env.Metadata.Continue,
 		ResourceVersion: env.Metadata.ResourceVersion,
 		Items:           make([]core.Summary, 0, len(env.Items)),
@@ -78,6 +79,9 @@ func decodeListPage(body []byte) (core.Page, error) {
 		if err != nil {
 			return core.Page{}, fmt.Errorf("decode list item: %w", err)
 		}
+		if !wf.NodesAvailable && !core.FinishedPhase(wf.Summary.Phase) && !wf.Summary.Suspended {
+			page.HasGateData = false
+		}
 		page.Items = append(page.Items, wf.Summary)
 	}
 	return page, nil
@@ -86,6 +90,9 @@ func decodeListPage(body []byte) (core.Page, error) {
 // suspendedEnvelope is the gate scan's answer: the identity of a workflow and
 // only the two node fields that say whether it waits for a human.
 type suspendedEnvelope struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
 	Items []struct {
 		Metadata struct {
 			UID string `json:"uid"`
@@ -99,18 +106,12 @@ type suspendedEnvelope struct {
 	} `json:"items"`
 }
 
-// decodeSuspendedUIDs reports which of the scanned workflows hold a Suspend
-// node in a Running phase, keyed by workflow UID.
-//
-// The list body it reads carries node maps, which are the bulk of a workflow
-// object. The scan is therefore kept to the workflows that can still be
-// waiting, and the rest of the list is fetched without node data at all.
-func decodeSuspendedUIDs(body []byte) (map[string]bool, error) {
+// decodeSuspendedUIDs marks workflows holding a running Suspend node and returns the next cursor.
+func decodeSuspendedUIDs(body []byte, out map[string]bool) (string, error) {
 	var env suspendedEnvelope
 	if err := json.Unmarshal(body, &env); err != nil {
-		return nil, fmt.Errorf("decode gate scan: %w", err)
+		return "", fmt.Errorf("decode gate scan: %w", err)
 	}
-	out := make(map[string]bool, len(env.Items))
 	for _, it := range env.Items {
 		if it.Metadata.UID == "" {
 			continue
@@ -122,7 +123,7 @@ func decodeSuspendedUIDs(body []byte) (map[string]bool, error) {
 			}
 		}
 	}
-	return out, nil
+	return env.Metadata.Continue, nil
 }
 
 // decodeWorkflowDetail decodes a detail response and keeps the raw body in

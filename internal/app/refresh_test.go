@@ -1,8 +1,11 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ficaa1/micko/internal/core"
 	"github.com/ficaa1/micko/internal/testkit"
@@ -199,6 +202,29 @@ func TestDetailCacheAndWatchCoalescing(t *testing.T) {
 	done := workflowFixture("wf-done")
 	done.Summary.Phase = "Succeeded"
 	done.Summary.ResourceVersion = "10"
+	t.Run("cached details keep their Kubernetes context until refreshed", func(t *testing.T) {
+		f := fixtureReader(done)
+		reader := &fallbackReader{Reader: f, denial: core.ErrForbidden}
+		m := testRoot(t, f)
+		m.Adopt(&Connection{Reader: reader, Namespace: "ns", FallbackKubeContext: "personal"})
+		m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+		open := func() {
+			_, cmd := m.Update(OpenWorkflowMsg{Ref: done.Summary.Ref})
+			deliver(m, cmd)
+		}
+		open()
+		keys(m, "esc")
+		reader.denial = ""
+		open()
+		if f.GetCalls != 1 || !strings.Contains(screen(m), "kube: personal") {
+			t.Fatalf("cached detail lost its source or fetched again (%d requests)", f.GetCalls)
+		}
+		deliver(m, keys(m, "r"))
+		if strings.Contains(screen(m), "kube: personal") {
+			t.Fatal("Argo refresh kept the cached Kubernetes context")
+		}
+	})
+
 	running := workflowFixture("wf-run")
 	running.Summary.Phase = "Running"
 	running.Summary.ResourceVersion = "20"

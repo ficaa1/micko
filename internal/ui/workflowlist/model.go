@@ -22,9 +22,6 @@ const (
 	StatusLoading
 	// StatusStale: last poll errored; last good data shown with age.
 	StatusStale
-	// StatusIncomplete: collection capped (visible incomplete state
-	// and search scope honesty — the snapshot is not the whole namespace).
-	StatusIncomplete
 	// StatusForbidden: the server denied the list (authoritative).
 	StatusForbidden
 	// StatusUnauthenticated: 401 with guidance; do not retry silently.

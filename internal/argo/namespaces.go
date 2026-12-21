@@ -3,7 +3,6 @@ package argo
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -13,13 +12,8 @@ import (
 
 var _ core.NamespaceLister = (*Client)(nil)
 
-// Argo has no namespace-list endpoint. The client uses managedNamespace when
-// set, otherwise the namespaces of a bounded workflow list, which misses
-// namespaces with no workflows.
-
-// namespaceScanLimit bounds the single page read to derive namespaces, so
-// the picker answers quickly.
-const namespaceScanLimit = 500
+// Argo can only expose namespaces that contain visible workflows.
+const namespacePageSize = 500
 
 // infoResponse is the consumed part of GET /api/v1/info.
 type infoResponse struct {
@@ -28,8 +22,12 @@ type infoResponse struct {
 
 // namespaceEnvelope is the consumed projection of a cluster-wide list.
 type namespaceEnvelope struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
 	Items []struct {
 		Metadata struct {
+			Name      string `json:"name"`
 			Namespace string `json:"namespace"`
 		} `json:"metadata"`
 	} `json:"items"`
@@ -42,45 +40,41 @@ func (c *Client) ListNamespaces(ctx context.Context) ([]string, string, error) {
 	if ns, err := c.serverScope(ctx); err == nil && ns != "" {
 		return []string{ns}, "the server manages this namespace only", nil
 	}
-	req, err := c.newRequest(ctx, "/api/v1/workflows/", url.Values{
-		"listOptions.limit": []string{strconv.Itoa(namespaceScanLimit)},
+	query := url.Values{
+		"listOptions.limit": []string{strconv.Itoa(namespacePageSize)},
 		// A projection keeps the scan cheap: the node map of every workflow
 		// on the cluster is a large payload to download for one field.
-		"fields": []string{"items.metadata.namespace"},
+		"fields": []string{"metadata.continue,items.metadata.namespace"},
+	}
+	fallback := kubeRead{resource: "namespaces"}
+	seen := map[string]bool{}
+	out := make([]string, 0, 8)
+	err := c.readList(ctx, endpointNamespaces, "/api/v1/workflows/", query, &fallback, 0, func(body []byte) (string, error) {
+		var env namespaceEnvelope
+		if err := json.Unmarshal(body, &env); err != nil {
+			return "", core.WrapAPIError(core.ErrProtocol, 0, "namespaces: unparseable list response", err)
+		}
+		for _, it := range env.Items {
+			ns := it.Metadata.Namespace
+			if fallback.fromKube {
+				ns = it.Metadata.Name
+			}
+			ns = sanitizeLine(ns)
+			if ns == "" || seen[ns] {
+				continue
+			}
+			seen[ns] = true
+			out = append(out, ns)
+		}
+		return env.Metadata.Continue, nil
 	})
 	if err != nil {
 		return nil, "", err
 	}
-	resp, err := c.do(ctx, req, endpointNamespaces)
-	if err != nil {
-		return nil, "", err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, "", mapHTTPError(resp, http.MethodGet, "/api/v1/workflows/", readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return nil, "", err
-	}
-	if isHTMLBody(body, resp) {
-		return nil, "", mapHTTPError(resp, http.MethodGet, "/api/v1/workflows/", body, nil, c.now)
-	}
-	var env namespaceEnvelope
-	if err := json.Unmarshal(body, &env); err != nil {
-		return nil, "", core.WrapAPIError(core.ErrProtocol, 0, "namespaces: unparseable list response", err)
-	}
-	seen := map[string]bool{}
-	out := make([]string, 0, 8)
-	for _, it := range env.Items {
-		ns := sanitizeLine(it.Metadata.Namespace)
-		if ns == "" || seen[ns] {
-			continue
-		}
-		seen[ns] = true
-		out = append(out, ns)
-	}
 	sort.Strings(out)
+	if fallback.fromKube {
+		return out, "read from Kubernetes using the fallback context", nil
+	}
 	return out, "read from the workflows this token can see", nil
 }
 
@@ -157,24 +151,9 @@ func (c *Client) checkClusterScope(ctx context.Context) error {
 // failure is not an error for the caller: it only means this shortcut is
 // unavailable and the list has to be derived instead.
 func (c *Client) managedNamespace(ctx context.Context) (string, error) {
-	req, err := c.newRequest(ctx, "/api/v1/info", nil)
+	body, err := c.getBody(ctx, endpointInfo, "/api/v1/info", nil)
 	if err != nil {
 		return "", err
-	}
-	resp, err := c.do(ctx, req, endpointInfo)
-	if err != nil {
-		return "", err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return "", mapHTTPError(resp, http.MethodGet, "/api/v1/info", readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if isHTMLBody(body, resp) {
-		return "", mapHTTPError(resp, http.MethodGet, "/api/v1/info", body, nil, c.now)
 	}
 	var info infoResponse
 	if err := json.Unmarshal(body, &info); err != nil {

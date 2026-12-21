@@ -45,9 +45,10 @@ type Root struct {
 	// inflight holds the cancel function of each purpose's running command,
 	// tagged with its request. A handler clears only its own entry, so a late
 	// reply cannot retire the request that replaced it.
-	mu       sync.Mutex
-	inflight map[string]inflightOp
-	spans    map[string]span
+	mu          sync.Mutex
+	inflight    map[string]inflightOp
+	readSources map[string]*core.ReadSource
+	spans       map[string]span
 
 	// listState is the collected snapshot for the list route.
 	listState listState
@@ -301,8 +302,6 @@ type listState struct {
 	loading bool
 	// accepted records that at least one snapshot was accepted in this scope.
 	accepted bool
-	// incomplete marks a capped collection.
-	incomplete bool
 	// staleSince is when the last successful snapshot finished.
 	staleSince time.Time
 	// lastErr is the list's last error; the last good data stays.
@@ -387,7 +386,6 @@ func NewRoot(r core.Reader, clock Clock, namespace string, interval time.Duratio
 			clock:                 clock,
 			interval:              interval,
 			namespace:             namespace,
-			snapshotCap:           5000,
 			pageSize:              250,
 		},
 		inflight:        map[string]inflightOp{},
@@ -971,7 +969,11 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func terminalWatchMode(mode string) bool {
-	return mode == watchAuthRequired || mode == watchAuthRequired+ssoLoginHint || mode == "rate limited; refresh required"
+	switch mode {
+	case watchAuthRequired, watchAuthRequired + ssoLoginHint, watchKubeLogin, watchKubeDenied, "rate limited; refresh required":
+		return true
+	}
+	return false
 }
 
 func (m *Root) terminalTooSmall() bool {
@@ -1022,10 +1024,6 @@ func (m *Root) View() tea.View {
 		f.Body = m.loginLines(f.BodyWidth())
 		return m.finishView(f)
 	}
-	if m.showLoginHint() {
-		f.Help = "ctrl+l / :login SSO  " + f.Help
-	}
-
 	// An action modal replaces the pane, so the route behind it cannot be
 	// mistaken for the target.
 	if m.actionView != nil && m.actionView.State() != actions.StateIdle {
@@ -1052,6 +1050,17 @@ func (m *Root) View() tea.View {
 		m.profView.SetSize(f.BodyWidth(), f.BodyHeight())
 		f.Body = m.profView.BodyLines()
 		return m.finishView(f)
+	}
+	reason := m.fallbackReason()
+	if reason != "" && (m.route != RouteLogs || m.logState.received == 0) {
+		f.KubeContext = m.conn.FallbackKubeContext
+	}
+	if m.showLoginHint() {
+		if reason == core.ErrUnauthenticated {
+			f.Help = "Argo 401 · ctrl+l SSO  " + f.Help
+		} else {
+			f.Help = "ctrl+l / :login SSO  " + f.Help
+		}
 	}
 	if m.namespaceDialogOpen() {
 		f.Title = "Namespace"
@@ -1268,9 +1277,6 @@ func (m *Root) listSummary() string {
 		if m.watchMode != "" {
 			s += " | mode: " + m.watchMode
 		}
-		if st.incomplete {
-			s += " (incomplete: snapshot cap reached)"
-		}
 		return s
 	}
 }
@@ -1393,10 +1399,16 @@ func (m *Root) openWorkflow(ref core.Ref) tea.Cmd {
 	m.selGen++
 	m.route = RouteDetail
 	m.detailView.SetArchived(false)
-	if cached, ok := m.detailCache.get(ref); ok {
+	delete(m.readSources, "detail")
+	delete(m.readSources, "explain")
+	if entry, ok := m.detailCache.lookup(ref, false); ok {
+		cached := entry.wf
 		m.detailState = detailState{ref: ref, workflow: cached}
 		m.detailView.SetWorkflow(cached, m.deps.clock.Now())
 		if m.cachedWorkflowFresh(cached) {
+			if entry.source != nil {
+				m.readSources["detail"] = entry.source
+			}
 			return m.syncSections()
 		}
 		cmd := m.startDetailFetch()
@@ -1463,6 +1475,7 @@ func (m *Root) openLogsWithCache(msg OpenLogsMsg, useCache bool) tea.Cmd {
 	m.selection = msg.Ref
 	m.selGen++
 	m.route = RouteLogs
+	delete(m.readSources, "logs")
 	prev := m.logsView
 	m.logsView = logs.NewModel(msg.Ref, msg.PodName, msg.Container)
 	m.logsView.SetTheme(m.theme)
@@ -1578,7 +1591,7 @@ func (m *Root) detailStaleAgainstList() bool {
 		}
 		return it.Phase != cur.Phase || it.Suspended != cur.Suspended || it.Progress != cur.Progress
 	}
-	return !m.listState.incomplete && m.listState.accepted
+	return m.listState.accepted
 }
 
 // startLogSources gives a workflow-wide log pane the step each pod ran, so
@@ -1636,7 +1649,7 @@ func (m *Root) startListGeneration() tea.Cmd {
 	m.cancelInflight("list")
 	m.listState.loading = true
 	m.listState.polledAt = m.deps.clock.Now()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext("list"))
 	g := genStamp{Conn: m.connGen, List: m.listGen}
 	id := m.ids.newID()
 	m.listState.requestID = id
@@ -1649,7 +1662,7 @@ func (m *Root) startListGeneration() tea.Cmd {
 func (m *Root) startDetailFetch() tea.Cmd {
 	m.cancelInflight("detail")
 	m.detailState.polledAt = m.deps.clock.Now()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext("detail"))
 	g := genStamp{Conn: m.connGen, Sel: m.selGen}
 	id := m.ids.newID()
 	m.detailState.requestID = id
@@ -1665,7 +1678,7 @@ func (m *Root) startDetailFetch() tea.Cmd {
 
 func (m *Root) startLogStream(msg OpenLogsMsg, follow bool, since time.Time) tea.Cmd {
 	m.cancelInflight("logs")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext("logs"))
 	g := genStamp{Conn: m.connGen, Sel: m.selGen}
 	id := m.ids.newID()
 	m.setInflight("logs", id, cancel)
@@ -1722,22 +1735,17 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 		return m.armTick()
 	}
 	notices := m.notifySnapshot(st.items, msg.Page.Items)
-	m.evictChangedLogs(st.items, msg.Page.Items, msg.Capped)
+	m.evictChangedLogs(st.items, msg.Page.Items)
 	st.items = msg.Page.Items
 	st.accepted = true
 	if m.connectionReady {
 		m.listNeedsRefresh = false
 	}
 	m.watchRV = msg.Page.ResourceVersion
-	st.incomplete = msg.Capped
 	st.lastErr = nil
 	st.staleSince = time.Time{}
 	m.listView.SetItems(st.items, m.deps.clock.Now())
-	status := workflowlist.StatusIdle
-	if st.incomplete {
-		status = workflowlist.StatusIncomplete
-	}
-	m.listView.SetStatus(status, "", 0)
+	m.listView.SetStatus(workflowlist.StatusIdle, "", 0)
 	var detailCmd tea.Cmd
 	if m.detailStaleAgainstList() {
 		switch m.route {
@@ -1850,7 +1858,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 		}
 	}
 	if !st.dirty {
-		m.detailCache.put(msg.Workflow, st.archived)
+		m.detailCache.put(msg.Workflow, st.archived, m.readSources["detail"])
 		// Keep the list row in sync with the detail just read unless a newer
 		// watch update already arrived while this fetch was in flight.
 		if !st.archived {
@@ -1876,7 +1884,7 @@ func (m *Root) handleDetailLoaded(msg detailLoadedMsg) tea.Cmd {
 
 // evictChangedLogs clears cached node logs for workflows that disappeared or
 // changed after finishing (such as an external retry during a disconnect).
-func (m *Root) evictChangedLogs(prev, next []core.Summary, capped bool) {
+func (m *Root) evictChangedLogs(prev, next []core.Summary) {
 	if len(prev) == 0 {
 		return
 	}
@@ -1892,9 +1900,7 @@ func (m *Root) evictChangedLogs(prev, next []core.Summary, capped bool) {
 		}
 		cur, ok := byUID[old.Ref.UID]
 		if !ok {
-			if !capped {
-				m.logCache.deleteUID(old.Ref.UID)
-			}
+			m.logCache.deleteUID(old.Ref.UID)
 			continue
 		}
 		if core.FinishedPhase(old.Phase) && (cur.Phase != old.Phase || (old.ResourceVersion != "" && cur.ResourceVersion != "" && cur.ResourceVersion != old.ResourceVersion)) {

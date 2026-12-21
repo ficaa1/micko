@@ -156,7 +156,7 @@ func (m *Root) startKindFetch(r Route) tea.Cmd {
 	}
 	purpose := kindPurpose(r)
 	m.cancelInflight(purpose)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext(purpose))
 	id := m.ids.newID()
 	m.setInflight(purpose, id, cancel)
 	st.loading = true

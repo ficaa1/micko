@@ -20,6 +20,7 @@ const (
 type detailCacheEntry struct {
 	ref      core.Ref
 	wf       core.Workflow
+	source   *core.ReadSource
 	archived bool
 }
 
@@ -30,14 +31,16 @@ type detailCache struct {
 }
 
 func (c *detailCache) get(ref core.Ref) (core.Workflow, bool) {
-	return c.getWithMode(ref, false)
+	entry, ok := c.lookup(ref, false)
+	return entry.wf, ok
 }
 
 func (c *detailCache) getArchived(ref core.Ref) (core.Workflow, bool) {
-	return c.getWithMode(ref, true)
+	entry, ok := c.lookup(ref, true)
+	return entry.wf, ok
 }
 
-func (c *detailCache) getWithMode(ref core.Ref, archived bool) (core.Workflow, bool) {
+func (c *detailCache) lookup(ref core.Ref, archived bool) (detailCacheEntry, bool) {
 	for i := len(c.entries) - 1; i >= 0; i-- {
 		if c.entries[i].ref == ref && c.entries[i].archived == archived {
 			e := c.entries[i]
@@ -45,18 +48,18 @@ func (c *detailCache) getWithMode(ref core.Ref, archived bool) (core.Workflow, b
 				copy(c.entries[i:], c.entries[i+1:])
 				c.entries[len(c.entries)-1] = e
 			}
-			return e.wf, true
+			return e, true
 		}
 	}
-	return core.Workflow{}, false
+	return detailCacheEntry{}, false
 }
 
-func (c *detailCache) put(wf core.Workflow, archived bool) {
+func (c *detailCache) put(wf core.Workflow, archived bool, source *core.ReadSource) {
 	ref := wf.Summary.Ref
 	if ref.UID == "" {
 		return
 	}
-	entry := detailCacheEntry{ref: ref, wf: wf, archived: archived}
+	entry := detailCacheEntry{ref: ref, wf: wf, archived: archived, source: source}
 	for i := range c.entries {
 		if c.entries[i].ref == ref && c.entries[i].archived == archived {
 			copy(c.entries[i:], c.entries[i+1:])

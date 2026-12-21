@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -18,66 +17,19 @@ import (
 // kindPageSize is the page each kind list asks for.
 const kindPageSize = 200
 
-// kindMaxPages bounds one collection. A continuation token that never ends
-// would otherwise hold the refresh forever; past this bound the list is
-// refused with a message rather than shown incomplete as if whole.
-const kindMaxPages = 100
-
 // listPages collects a paged list from path. decode reads one page body and
 // returns its continuation token. A namespaced path whose namespace segment
 // is empty lists every namespace; the caller checks the server's scope first.
-func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, decode func(body []byte) (string, error)) error {
-	cont := ""
-	for pages := 0; ; pages++ {
-		if pages >= kindMaxPages {
-			return core.ErrProtocalf("%s: more than %d pages; narrow the list to one namespace", what, kindMaxPages)
-		}
-		query := url.Values{}
-		query.Set("listOptions.limit", fmt.Sprintf("%d", kindPageSize))
-		if cont != "" {
-			query.Set("listOptions.continue", cont)
-		}
-		body, err := c.getBody(ctx, ep, path, query)
-		if err != nil {
-			return err
-		}
+func (c *Client) listPages(ctx context.Context, ep endpoint, path, what string, fallback kubeRead, decode func(body []byte) (string, error)) error {
+	decodePage := func(body []byte) (string, error) {
 		next, err := decode(body)
 		if err != nil {
-			return core.WrapAPIError(core.ErrProtocol, 0, what+": unparseable response (protocol mismatch)", err)
+			return "", core.WrapAPIError(core.ErrProtocol, 0, what+": unparseable response (protocol mismatch)", err)
 		}
-		if next == "" || next == cont {
-			return nil
-		}
-		cont = next
+		return next, nil
 	}
-}
-
-// getBody performs one bounded GET and returns the body of a 200 answer. Every
-// other answer, and a login page served as 200, becomes a typed error.
-func (c *Client) getBody(ctx context.Context, ep endpoint, path string, query url.Values) ([]byte, error) {
-	req, err := c.newRequest(ctx, path, query)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.do(ctx, req, ep)
-	if err != nil {
-		return nil, err
-	}
-	defer drainAndClose(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, mapHTTPError(resp, http.MethodGet, path, readBody(resp.Body), nil, c.now)
-	}
-	body, err := readAllBody(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if len(body) == 0 {
-		return nil, core.ErrProtocalf("GET %s: empty response body", path)
-	}
-	if isHTMLBody(body, resp) {
-		return nil, mapHTTPError(resp, http.MethodGet, path, body, nil, c.now)
-	}
-	return body, nil
+	query := url.Values{"listOptions.limit": {fmt.Sprintf("%d", kindPageSize)}}
+	return c.readList(ctx, ep, path, query, &fallback, 0, decodePage)
 }
 
 // kindListEnvelope is the list shape every kind shares: continuation in the

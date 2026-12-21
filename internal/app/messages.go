@@ -81,8 +81,6 @@ type listLoadedMsg struct {
 	Page      core.Page
 	// Done means the snapshot is complete.
 	Done bool
-	// Capped means the snapshot cap was reached and the result is incomplete.
-	Capped bool
 	// Canceled means the request was superseded.
 	Canceled bool
 	Err      *core.APIError

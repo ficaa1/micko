@@ -11,6 +11,17 @@ import (
 // action is a sequence of them.
 type Action string
 
+type primaryReadsKey struct{}
+
+// WithPrimaryReads ties an action's identity checks and read-back to the writer.
+func WithPrimaryReads(ctx context.Context) context.Context {
+	return context.WithValue(ctx, primaryReadsKey{}, true)
+}
+
+func PrimaryReadsOnly(ctx context.Context) bool {
+	return ctx.Value(primaryReadsKey{}) == true
+}
+
 const (
 	ActionResume    Action = "resume"
 	ActionSuspend   Action = "suspend"

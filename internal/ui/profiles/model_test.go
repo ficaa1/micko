@@ -283,6 +283,10 @@ func TestEditProfile(t *testing.T) {
 				t.Fatal("cycling away from token kept its credential fields")
 			}
 			keys(m, "right space")
+			if !strings.Contains(body(m), "fallbackKubeContext") || !strings.Contains(body(m), "(off)") {
+				t.Fatalf("SSO read fallback should default to off: %s", body(m))
+			}
+			keys(m, "j enter personal enter")
 			keys(m, "j enter")
 			m.Update(tea.PasteMsg{Content: "https://argo.test"})
 			keys(m, "enter j j enter ctrl+u n e w backspace w enter")
@@ -319,7 +323,11 @@ func TestEditProfile(t *testing.T) {
 			if !reflect.DeepEqual(got, []tea.Msg{EditedMsg{OldProfile: "prod", Profile: "stage"}}) || m.Selected() != "stage" || !strings.Contains(body(m), "ns=new") {
 				t.Fatalf("saved picker: %v, %s", got, body(m))
 			}
-			want := config.Profile{AuthMode: "sso", Namespace: "new", WebURL: "https://argo.test", Namespaces: []string{"x", "y"}, RemotePort: 2746, InsecureSkipTLSVerify: true, Skin: "nord", RedactValues: &show, PipeCommand: "jq ."}
+			want := config.Profile{
+				AuthMode: "sso", FallbackKubeContext: "personal", Namespace: "new", WebURL: "https://argo.test",
+				Namespaces: []string{"x", "y"}, RemotePort: 2746, InsecureSkipTLSVerify: true,
+				Skin: "nord", RedactValues: &show, PipeCommand: "jq .",
+			}
 			if !reflect.DeepEqual(store.profile, want) {
 				t.Fatalf("stored profile = %+v, want %+v", store.profile, want)
 			}
@@ -334,8 +342,101 @@ func TestEditProfile(t *testing.T) {
 			if store.profile.AuthMode != "sso" || m.edit != nil || !m.IsOpen() {
 				t.Fatal("second esc did not discard failed changes")
 			}
+			keys(m, "e j left")
+			if strings.Contains(body(m), "fallbackKubeContext") {
+				t.Fatal("kube profile still offers the SSO fallback context")
+			}
+			keys(m, "esc")
+			if store.profile.AuthMode != "kube" || store.profile.FallbackKubeContext != "" {
+				t.Fatal("switching away from SSO kept the fallback context")
+			}
 		})
 	}
+}
+
+func TestFallbackContextPicker(t *testing.T) {
+	const prod = "arn:aws:eks:eu-west-1:1:cluster/prod"
+	open := func(height int, saved string, discoveryErr error) (*Model, *memoryEditor, tea.Cmd) {
+		m := testModel(Item{Name: "prod"})
+		m.SetSize(76, height)
+		store := &memoryEditor{profile: config.Profile{AuthMode: "sso", FallbackKubeContext: saved}}
+		m.SetEditor(store)
+		m.SetSetup(&fakeSetup{contextErr: discoveryErr})
+		drive(m, m.Open("", ""), "e j j")
+		return m, store, m.Update(namedKeys["enter"])
+	}
+	for _, c := range []struct {
+		name, saved  string
+		discoveryErr error
+		keys, want   string
+	}{
+		{"no implicit current context", "", nil, "enter", ""},
+		{"filter", "", nil, "PROD enter", prod},
+		{"move", "", nil, "ctrl+n enter", "kind-dev"},
+		{"off", "kind-dev", nil, "up enter", ""},
+		{"keep unlisted", "personal", nil, "enter", "personal"},
+		{"cancel", "personal", nil, "dev esc", "personal"},
+		{"manual despite partial match", "", nil, "kind down enter", "kind"},
+		{"manual without kubectl", "", errors.New("kubectl unavailable"), "personal enter", "personal"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, store, discover := open(8, c.saved, c.discoveryErr)
+			drive(m, discover, "")
+			got := body(m)
+			if !strings.Contains(got, "(off)") || !strings.Contains(m.Hints(), "filter") {
+				t.Fatalf("fallback picker: %s (%s)", got, m.Hints())
+			}
+			if c.discoveryErr == nil && (!strings.Contains(got, "kind-dev  (current)") || !strings.Contains(got, prod)) {
+				t.Fatalf("missing contexts: %s", got)
+			}
+			if c.discoveryErr != nil && !strings.Contains(got, c.discoveryErr.Error()) {
+				t.Fatalf("missing discovery error: %s", got)
+			}
+			drive(m, nil, c.keys+" esc")
+			if m.edit != nil || store.profile.FallbackKubeContext != c.want {
+				t.Fatalf("saved %q, want %q; dialog: %s", store.profile.FallbackKubeContext, c.want, body(m))
+			}
+		})
+	}
+
+	t.Run("edit during discovery", func(t *testing.T) {
+		m, store, abandoned := open(18, "", nil)
+		keys(m, "esc")
+		pending := m.Update(namedKeys["enter"])
+		if abandoned == nil || pending == nil {
+			t.Fatal("opening the picker did not start context discovery")
+		}
+		m.Update(tea.PasteMsg{Content: "personal"})
+		m.Update(abandoned())
+		if got := body(m); !strings.Contains(got, "personal_") || !strings.Contains(got, "reading the kubeconfig") {
+			t.Fatalf("stale discovery changed the new picker: %s", got)
+		}
+		keys(m, "enter esc")
+		m.Update(pending())
+		if m.edit != nil || store.profile.FallbackKubeContext != "personal" || !strings.Contains(body(m), "choose a profile") {
+			t.Fatalf("manual input while waiting: %s", body(m))
+		}
+	})
+
+	t.Run("keep the selected name when discovery finishes", func(t *testing.T) {
+		for _, height := range []int{4, 5, 18} {
+			m, store, pending := open(height, "", nil)
+			m.Update(tea.PasteMsg{Content: "kind"})
+			m.Update(pending())
+			drive(m, nil, "enter enter up")
+			if got := body(m); !strings.Contains(got, "(off)") || len(m.BodyLines()) > height {
+				t.Fatalf("height %d: off row out of view: %s", height, got)
+			}
+			keys(m, "up")
+			if got := body(m); !strings.Contains(got, prod) || len(m.BodyLines()) > height {
+				t.Fatalf("height %d: last context out of view: %s", height, got)
+			}
+			keys(m, "esc esc")
+			if store.profile.FallbackKubeContext != "kind" {
+				t.Fatalf("discovery changed the selected name to %q", store.profile.FallbackKubeContext)
+			}
+		}
+	})
 }
 
 func TestManageProfiles(t *testing.T) {

@@ -278,11 +278,19 @@ func TestEventsReconnectRules(t *testing.T) {
 		t.Errorf("an expired cursor was resumed: %+v", r)
 	}
 
-	if cmd := done(eventStreamWorkflow, core.NewWatchError(core.WatchEnded, "denied", "", core.NewAPIError(core.ErrForbidden, 403, "events is forbidden"))); cmd != nil {
-		t.Error("a permission error schedules a reconnect")
-	}
-	if s := screen(m); !strings.Contains(s, "not allowed to watch events in demo") {
-		t.Errorf("the status does not say why it stopped:\n%s", s)
+	for _, c := range []struct {
+		err  *core.APIError
+		want string
+	}{
+		{core.NewAPIError(core.ErrForbidden, 403, "events is forbidden"), "not allowed to watch events in demo"},
+		{core.KubeAccessError(core.ErrUnauthenticated), "sign in to the fallback kube context"},
+	} {
+		if cmd := done(eventStreamWorkflow, core.NewWatchError(core.WatchEnded, c.err.Message, "", c.err)); cmd != nil {
+			t.Errorf("%v scheduled a reconnect", c.err)
+		}
+		if !strings.Contains(screen(m), c.want) {
+			t.Errorf("the stopped stream did not show %q", c.want)
+		}
 	}
 
 	// Reconnects that deliver nothing count toward the limit.

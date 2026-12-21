@@ -72,6 +72,8 @@ type Summary struct {
 // Page is one result page plus list metadata.
 type Page struct {
 	Items []Summary
+	// HasGateData reports that the page needs no separate Suspend node scan.
+	HasGateData bool
 	// Continue is empty when no further page exists. Non-empty values are
 	// opaque and must be passed back verbatim.
 	Continue string
@@ -196,11 +198,13 @@ type LogRequest struct {
 
 // LogRecord carries the local receipt time and the source time when available.
 type LogRecord struct {
-	PodName    string
-	Container  string
-	Content    string
-	SourceTime time.Time
-	ReceivedAt time.Time
+	PodName   string
+	Container string
+	// KubeContext identifies a direct Kubernetes read after Argo denied the stream.
+	KubeContext string
+	Content     string
+	SourceTime  time.Time
+	ReceivedAt  time.Time
 }
 
 // Reader is the frozen transport-independent read contract. Implemented by

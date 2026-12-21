@@ -107,6 +107,7 @@ func runResourceAction(ctx context.Context, workflows core.Reader, reader core.R
 	if err := req.Validate(); err != nil {
 		return result, err
 	}
+	ctx = core.WithPrimaryReads(ctx)
 	actual, err := reader.GetResource(ctx, req.Resource.Kind, req.Resource.Ref)
 	if err != nil {
 		return result, errors.New("cannot read originating resource; nothing sent")

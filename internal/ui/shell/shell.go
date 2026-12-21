@@ -30,10 +30,11 @@ type Frame struct {
 	Width, Height int
 
 	// Context band.
-	App       string // program name and version
-	Server    string // server identity, or the demo source
-	Namespace string
-	Mode      string // READ ONLY, or empty when actions are enabled
+	App         string // program name and version
+	Server      string // server identity, or the demo source
+	Namespace   string
+	KubeContext string
+	Mode        string // READ ONLY, or empty when actions are enabled
 
 	// Mascot asks for Mićko, the mascot, to perch on the pane (perch.go).
 	// He only perches on a terminal with room for him.
@@ -233,11 +234,12 @@ func (f Frame) headerBand(t shared.Theme) string {
 		left = append(left, span{" ", t.Band})
 	}
 	left = append(left, span{oneLine(f.App), t.AppName})
-	if f.Server != "" {
-		left = append(left, span{"   ", t.Band}, span{"server: ", t.Muted}, span{oneLine(f.Server), t.Text})
-	}
+	var scope []span
 	if f.Namespace != "" {
-		left = append(left, span{"   ", t.Band}, span{"ns: ", t.Muted}, span{oneLine(f.Namespace), t.Text})
+		scope = append(scope, span{"   ", t.Band}, span{"ns: ", t.Muted}, span{oneLine(f.Namespace), t.Text})
+	}
+	if f.KubeContext != "" {
+		scope = append(scope, span{"   ", t.Band}, span{"kube: ", t.Muted}, span{oneLine(f.KubeContext), t.Text})
 	}
 	var right []span
 	if mode := oneLine(f.Mode); mode != "" {
@@ -250,6 +252,22 @@ func (f Frame) headerBand(t shared.Theme) string {
 	if painted {
 		right = append(right, span{" ", t.Band})
 	}
+	var server []span
+	if f.Server != "" {
+		server = []span{{"   ", t.Band}, {"server: ", t.Muted}, {oneLine(f.Server), t.Text}}
+	}
+	if f.KubeContext != "" && f.Width > 0 {
+		space := f.Width - spansWidth(right) - spansWidth(scope) - 1
+		if spansWidth(left)+spansWidth(server) > space {
+			server = nil
+		}
+		if spansWidth(left) > space {
+			name, _, _ := strings.Cut(oneLine(f.App), " ")
+			left[len(left)-1].text = name
+		}
+	}
+	left = append(left, server...)
+	left = append(left, scope...)
 	return band(left, right, f.Width, t.Band)
 }
 

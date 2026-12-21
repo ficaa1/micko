@@ -175,6 +175,13 @@ func TestListClusterWorkflowTemplates(t *testing.T) {
 // A kind list follows the continuation token, passed back verbatim, until
 // the server stops sending one.
 func TestKindListsFollowTheContinuation(t *testing.T) {
+	t.Run("repeated continuation", func(t *testing.T) {
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, `{"metadata":{"continue":"again"},"items":[]}`)
+		})
+		_, err := newTestClient(t, srv).ListCronWorkflows(t.Context(), "ns")
+		wantAPIError(t, err, core.ErrProtocol, "continuation")
+	})
 	pages := []string{
 		`{"metadata":{"continue":"tok/1=="},"items":[{"metadata":{"name":"a","namespace":"ns"}}]}`,
 		`{"metadata":{},"items":[{"metadata":{"name":"b","namespace":"ns"}}]}`,

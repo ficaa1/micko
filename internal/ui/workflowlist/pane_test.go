@@ -134,7 +134,6 @@ func TestPaneGoldenSnapshots(t *testing.T) {
 		{name: "stale", status: StatusStale, msg: "connection refused", width: 100},
 		{name: "forbidden", status: StatusForbidden, msg: "workflows list forbidden", empty: true, width: 100},
 		{name: "unauth", status: StatusUnauthenticated, msg: "token expired", empty: true, width: 100},
-		{name: "incomplete", status: StatusIncomplete, width: 160},
 		{name: "filtered", query: "fixture-wf-0", width: 100},
 		{name: "phase", phase: PhaseFailed, width: 100},
 		{name: "empty", empty: true, width: 100},

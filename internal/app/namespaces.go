@@ -63,7 +63,7 @@ func (m *Root) fetchNamespaces() tea.Cmd {
 		return nil
 	}
 	m.cancelInflight("namespaces")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.readContext("namespaces"))
 	id := m.ids.newID()
 	m.setInflight("namespaces", id, cancel)
 	lister := m.deps.nsLister
