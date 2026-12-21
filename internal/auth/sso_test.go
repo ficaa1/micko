@@ -8,6 +8,49 @@ import (
 	"testing"
 )
 
+// Only an Argo /userinfo export for this browser address can finish login automatically.
+func TestSSOClipboardToken(t *testing.T) {
+	const block = `export ARGO_SERVER='ui.test:443'
+export ARGO_HTTP1=true
+export ARGO_SECURE=true
+export ARGO_BASE_HREF=argo/
+export ARGO_TOKEN='Bearer v2:copied'
+export ARGO_NAMESPACE=argo
+export KUBECONFIG=/dev/null
+
+argo list`
+	const base = "https://ui.test/argo"
+	for _, c := range []struct {
+		name, webURL, text, want string
+	}{
+		{"forwarded", base, block, "v2:copied"},
+		{"trailing spaces", base, strings.NewReplacer("'\n", "' \n", "HTTP1=true\n", "HTTP1=true  \n").Replace(block), "v2:copied"},
+		{"explicit port and CRLF", "https://UI.test:443/argo/", strings.ReplaceAll(block, "\n", "\r\n"), "v2:copied"},
+		{"HTTP root", "http://ui.test", strings.NewReplacer(":443", ":80", "SECURE=true", "SECURE=false", "HREF=argo/", "HREF=").Replace(block), "v2:copied"},
+		{"custom port", "https://ui.test:2746/argo", strings.Replace(block, ":443", ":2746", 1), "v2:copied"},
+		{"unrelated text", base, "hello", ""},
+		{"bare token", base, "Bearer v2:copied", ""},
+		{"token alone", base, "export ARGO_TOKEN='Bearer v2:copied'", ""},
+		{"different host", "https://other.test/argo", block, ""},
+		{"different port", "https://ui.test:8443/argo", block, ""},
+		{"different scheme", "http://ui.test:443/argo", block, ""},
+		{"different path", "https://ui.test/other", block, ""},
+		{"empty token", base, strings.Replace(block, "copied", "", 1), ""},
+		{"other credential", base, strings.Replace(block, "v2:", "", 1), ""},
+		{"malformed token", base, strings.Replace(block, "copied", "bad token", 1), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sso, err := NewSSO("prod", c.webURL, "http://127.0.0.1:2746")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sso.ClipboardToken(c.text); got != c.want {
+				t.Fatal("wrong credential selected from the clipboard")
+			}
+		})
+	}
+}
+
 func TestSSOTokenCache(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)

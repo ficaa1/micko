@@ -91,7 +91,7 @@ func (m *Root) Adopt(c *Connection) {
 	if c == nil {
 		return
 	}
-	m.loginInput = nil
+	m.stopLogin()
 	m.conn = c
 	m.readSources = nil
 	m.deps.reader = c.Reader
@@ -190,7 +190,7 @@ func (m *Root) disconnect() *Connection {
 	m.selGen++
 	old := m.conn
 	m.conn = nil
-	m.loginInput = nil
+	m.stopLogin()
 	m.deps.reader = nil
 	m.deps.watcher, m.deps.actioner, m.deps.nsLister, m.deps.eventWatcher = nil, nil, nil, nil
 	m.deps.cronLister = nil

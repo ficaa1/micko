@@ -118,11 +118,13 @@
     playBtn.textContent = video.paused ? '▶ play' : '❚❚ pause';
     soundBtn.textContent = video.muted ? 'sound off' : 'sound on';
   };
-  watch(film, (on) => { if (on && !paused) video.play().catch(() => {}); else video.pause(); }, 0.3);
+  watch(video, (on) => { if (on && !paused) video.play().catch(() => {}); else video.pause(); }, 0.3);
   playBtn.addEventListener('click', () => { paused = !video.paused; paused ? video.pause() : video.play(); });
   soundBtn.addEventListener('click', () => { video.muted = !video.muted; if (!video.muted && video.paused) { paused = false; video.play(); } sync(); });
   ['play', 'pause', 'volumechange'].forEach((e) => video.addEventListener(e, sync));
   sync();
+  video.controls = false;
+  film.querySelector('.ctl').hidden = false;
 
   document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', () => {
     navigator.clipboard.writeText(b.dataset.copy).then(() => {

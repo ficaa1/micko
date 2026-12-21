@@ -83,10 +83,23 @@ if polling has stopped after a kube authentication error.
    to a positional name. Use `--config PATH` to select the config file and
    `--no-browser` to open the printed URL yourself. In the TUI login view,
    `ctrl+o` reopens the browser and `ctrl+y` copies the URL.
-3. After sign-in, choose **Copy to clipboard** on Argo's `/userinfo` page.
-   Paste the whole block or the token into micko and press Enter. Terminal
-   input stays hidden. If the profile used another authentication mode, micko
-   saves `authMode: sso` and removes its `tokenEnv` and `tokenFile` settings.
+3. After sign-in, click **Copy to clipboard** on Argo's `/userinfo` page.
+   When the prompt says **Watching the clipboard**, micko saves the token
+   automatically and the TUI refreshes the current view.
+
+For up to three minutes, micko checks the local clipboard for a new Argo
+export matching the profile's browser address, including its port and path
+prefix. It uses `pbpaste` on macOS, PowerShell on Windows, and `wl-paste`
+(Wayland), `xclip` or `xsel` (X11) on Linux. Set `MICKO_NO_CLIPBOARD=1` to
+disable these reads. SSH sessions and piped input skip them automatically.
+
+If sign-in doesn't finish, paste the whole block or the token into micko
+and press Enter. This can happen on macOS and Linux if the same block was
+already on the clipboard. Typing, pasting or cancelling stops the check.
+Terminal input stays hidden. The copied token remains on your clipboard.
+
+If the profile used another authentication mode, micko saves `authMode: sso`
+and removes its `tokenEnv` and `tokenFile` settings.
 
 micko stores the token in a private file under `$XDG_CACHE_HOME/micko/tokens`
 (default `~/.cache/micko/tokens`). The filename is keyed to the profile and

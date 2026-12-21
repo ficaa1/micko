@@ -12,7 +12,7 @@
 <meta property="og:image" content="https://www.filipbiljic.com/micko/media/poster.jpg">
 <meta property="og:image:width" content="1920">
 <meta property="og:image:height" content="1080">
-<meta property="og:image:alt" content="micko: a keyboard-first terminal UI for Argo Workflows">
+<meta property="og:image:alt" content="micko – Argo Workflows in your terminal">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23efe4cf'/><rect x='9' y='6' width='14' height='20' fill='%23ca1b1d'/></svg>">
 <link rel="preload" href="fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
@@ -54,16 +54,18 @@
     </div>
 
     <div class="film win">
-      <div class="bar"><i></i><i></i><i></i><b>micko --tour</b></div>
-      <video muted loop playsinline autoplay preload="auto" poster="media/poster.jpg"
-        aria-label="A 90-second tour of workflow views and keyboard controls in micko">
+      <div class="bar">
+        <i></i><i></i><i></i><b>60s tour</b>
+        <div class="ctl" hidden>
+          <button class="pill" data-play>▶ play</button>
+          <button class="pill red" data-sound>sound off</button>
+        </div>
+      </div>
+      <video muted loop playsinline controls preload="none" poster="media/poster.jpg"
+        aria-label="Trace a failed Argo workflow to its pod log in micko (60 seconds)">
         <source src="media/tour-av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
         <source src="media/tour-h264.mp4" type="video/mp4">
       </video>
-      <div class="ctl">
-        <button class="pill" data-play>❚❚ pause</button>
-        <button class="pill red" data-sound>sound off</button>
-      </div>
     </div>
   </div>
 

@@ -17,49 +17,43 @@ func (m *Root) startLogin() tea.Cmd {
 		m.flash = "this profile has no SSO webURL; press P then e to edit it"
 		return nil
 	}
-	m.loginInput = &shared.SecretInput{}
+	m.stopLogin()
+	m.loginInput = &shared.SecretInput{SSO: m.conn.SSO, OpenURL: m.openBrowser}
 	m.flash = ""
-	m.openLoginURL()
-	return nil
+	return m.loginInput.Init()
 }
 
-func (m *Root) openLoginURL() {
-	m.loginWarning = ""
-	if err := m.openBrowser(m.conn.SSO.LoginURL); err != nil {
-		m.loginWarning = "Could not open a browser. Open the URL manually."
+func (m *Root) stopLogin() {
+	if m.loginInput != nil {
+		m.loginInput.Stop()
+		m.loginInput = nil
 	}
 }
 
 func (m *Root) updateLogin(msg tea.Msg) tea.Cmd {
-	m.flash = ""
 	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "ctrl+o":
-			m.openLoginURL()
-			return nil
-		case "ctrl+y":
+		m.flash = ""
+		if key.String() == "ctrl+y" {
 			m.flash = "SSO login URL copied"
 			return tea.SetClipboard(m.conn.SSO.LoginURL)
 		}
 	}
 	input := m.loginInput
-	previous := input.Text
-	_, done := input.Update(msg)
-	if input.Text != previous {
-		m.loginWarning = ""
-	}
-	if done == nil {
-		return nil
-	}
+	_, cmd := input.Update(msg)
 	if input.Canceled {
-		m.loginInput = nil
+		m.stopLogin()
 		return nil
+	}
+	if !input.Submitted {
+		return cmd
 	}
 	if _, err := m.conn.SSO.Save(input.Text); err != nil {
-		m.loginWarning = shared.Sanitize(err.Error())
+		input.Submitted = false
+		input.Warning = shared.Sanitize(err.Error())
 		return nil
 	}
-	m.loginInput, m.flash = nil, "SSO token saved"
+	m.stopLogin()
+	m.flash = "SSO token saved"
 	if m.conn.EnableSSO != nil {
 		if err := m.conn.EnableSSO(); err != nil {
 			m.flash = "SSO token saved; live session switched, but config update failed: " + shared.Sanitize(err.Error())
@@ -90,13 +84,12 @@ func (m *Root) loginLines(width int) []string {
 		"1. Sign in in your browser",
 		th.Accent.Render(m.conn.SSO.LoginURL),
 		`2. Click "Copy to clipboard" on /userinfo`,
-		"3. Paste here and press Enter",
 	}
-	for _, line := range splitLines(shared.Wrap(m.loginInput.View().Content, width)) {
+	for _, line := range splitLines(shared.Wrap(m.loginInput.Prompt(), width)) {
 		lines = append(lines, th.Dim.Render(line))
 	}
-	if m.loginWarning != "" {
-		for _, line := range splitLines(shared.Wrap(m.loginWarning, width)) {
+	if m.loginInput.Warning != "" {
+		for _, line := range splitLines(shared.Wrap(m.loginInput.Warning, width)) {
 			lines = append(lines, th.Warning.Render(line))
 		}
 	}
