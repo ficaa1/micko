@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.6
 
 - micko has its own look, `micko-dark` and `micko-light`, and uses it when no
   skin is set. It picks one from the terminal's background, and so does
@@ -8,6 +8,8 @@
   keep your terminal's own 16 colours.
 - At startup, the micko wordmark animates while the profile connects and
   the first workflow list loads.
+- The failure report now names the right key for retry, `a, R`. It said
+  `a, r`, which resumes a workflow.
 
 ## 0.9.5
 
