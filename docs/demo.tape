@@ -1,6 +1,6 @@
 # The README recording. Run it from the repository root:
 #
-#     make build && vhs docs/demo.tape
+#     make build && COLORTERM=truecolor vhs docs/demo.tape
 #
 # It records the demo dataset, so it needs no cluster and produces the same
 # frames on every machine. Keep it under 30 seconds: the list, one failed
