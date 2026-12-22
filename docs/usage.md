@@ -44,6 +44,9 @@ profiles have no `currentProfile`), or `micko --profile dev` to choose a
 profile explicitly. `P` switches profile at any time; a switch is a full
 reconnection.
 
+If startup takes more than 150 ms, the wordmark animates until the workflow
+list is loaded or an error occurs.
+
 With `kubeContext` and `service` set, micko runs `kubectl port-forward` for
 you on a free loopback port and closes it on exit; it needs `kubectl` on PATH
 and access through that context. The profile's `server` then supplies only

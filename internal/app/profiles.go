@@ -157,6 +157,12 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 	if name == "" || m.connector == nil {
 		return nil
 	}
+	var frame tea.Cmd
+	if m.connGen == 0 && !m.connected() {
+		frame = m.beginStartup()
+	} else {
+		frame = m.endStartup()
+	}
 	old := m.disconnect()
 	if m.profView != nil {
 		m.profView.SetConnecting(name)
@@ -165,7 +171,7 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 	connector := m.connector
 	ctx, cancel := context.WithCancel(context.Background())
 	m.setInflight("profile", uint64(gen), cancel)
-	return func() tea.Msg {
+	connect := func() tea.Msg {
 		defer cancel()
 		// Close the old forward first, so two clusters are never forwarded at once.
 		if old != nil && old.Close != nil {
@@ -180,6 +186,7 @@ func (m *Root) switchProfile(name string) tea.Cmd {
 		}
 		return profileConnectedMsg{Conn: gen, Profile: name, Connection: c, Err: err}
 	}
+	return tea.Batch(connect, frame)
 }
 
 func (m *Root) disconnect() *Connection {
@@ -314,7 +321,7 @@ func (m *Root) handleProfileConnected(msg profileConnectedMsg) tea.Cmd {
 		if m.profView != nil {
 			m.profView.SetError(msg.Err.Error())
 		}
-		return nil
+		return m.endStartup()
 	}
 	m.Adopt(msg.Connection)
 	if m.profView != nil {

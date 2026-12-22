@@ -6,6 +6,8 @@
   skin is set. It picks one from the terminal's background, and so does
   `skin: auto`, which used to pick a Catppuccin skin. Set `skin: default` to
   keep your terminal's own 16 colours.
+- At startup, the micko wordmark animates while the profile connects and
+  the first workflow list loads.
 
 ## 0.9.5
 

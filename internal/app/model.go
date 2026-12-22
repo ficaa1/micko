@@ -52,6 +52,7 @@ type Root struct {
 
 	// listState is the collected snapshot for the list route.
 	listState listState
+	startup   startupState
 
 	// detailState is the loaded detail for the detail route.
 	detailState detailState
@@ -270,7 +271,7 @@ type mascotBeatMsg struct{ gen int }
 // nextMascotBeat holds his current pose for its beat, then moves him on. It
 // schedules nothing while he is off.
 func (m *Root) nextMascotBeat() tea.Cmd {
-	if m.mascot == config.MascotOff {
+	if m.mascot == config.MascotOff || m.startup.active {
 		return nil
 	}
 	gen, hold, sleep := m.mascotGen, m.mascotBeats()[m.mascotBeat].Hold, m.mascotSleep
@@ -468,13 +469,15 @@ func (m *Root) Init() tea.Cmd {
 	if !m.connected() {
 		open := m.openProfilePicker()
 		if name := m.startupProfile(); name != "" {
-			return tea.Batch(open, m.switchProfile(name), m.backgroundQuery(), m.nextMascotBeat())
+			return tea.Batch(open, m.switchProfile(name), m.backgroundQuery())
 		}
 		return tea.Batch(open, m.backgroundQuery(), m.nextMascotBeat())
 	}
+	frame := m.beginStartup()
+	m.listView.SetStatus(workflowlist.StatusLoading, "", 0)
 	list := m.startListGeneration()
 	m.beginSpan("first_list", "list")
-	return tea.Batch(list, m.waitConnStates(), m.backgroundQuery(), m.nextMascotBeat())
+	return tea.Batch(list, m.waitConnStates(), m.backgroundQuery(), frame)
 }
 
 // armTick schedules the next poll unless one is pending, so the chain never
@@ -525,7 +528,14 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.sizeKnown = true
 		m.resizeChildren(msg)
-		return m, nil
+		return m, m.nextStartupFrame()
+
+	case startupFrameMsg:
+		// A frozen demo clock cannot advance a frame.
+		if !m.startup.active || msg.gen != m.startup.gen || m.deps.clock.Now().Sub(m.startup.started) <= msg.elapsed {
+			return m, nil
+		}
+		return m, m.nextStartupFrame()
 
 	case mascotBeatMsg:
 		if msg.gen != m.mascotGen {
@@ -890,9 +900,11 @@ func (m *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash = "deleted profile: " + msg.Profile
 		if msg.Profile == m.profileCurrent {
 			old := m.disconnect()
+			beat := m.endStartup()
 			if old != nil && old.Close != nil {
-				return m, func() tea.Msg { old.Close(); return nil }
+				return m, tea.Batch(func() tea.Msg { old.Close(); return nil }, beat)
 			}
+			return m, beat
 		}
 		return m, nil
 	case profiles.EditedMsg:
@@ -1013,7 +1025,7 @@ func (m *Root) View() tea.View {
 		Server:      m.serverLabel(),
 		Namespace:   m.namespaceLabel(),
 		Mode:        m.modeLabel(),
-		Mascot:      m.mascot != config.MascotOff,
+		Mascot:      m.mascot != config.MascotOff && !m.startup.active,
 		MascotFloor: m.mascot == config.MascotFloor,
 		MascotPose:  m.mascotBeats()[m.mascotBeat].Pose,
 	}
@@ -1048,7 +1060,11 @@ func (m *Root) View() tea.View {
 		}
 		f.Help = ""
 		m.profView.SetSize(f.BodyWidth(), f.BodyHeight())
-		f.Body = m.profView.BodyLines()
+		if m.startup.active && m.profView.Connecting() {
+			f.Body = m.startupFrame(f).Lines(m.theme, strings.TrimSuffix(f.Notice, "…"))
+		} else {
+			f.Body = m.profView.BodyLines()
+		}
 		return m.finishView(f)
 	}
 	reason := m.fallbackReason()
@@ -1137,7 +1153,15 @@ func (m *Root) View() tea.View {
 		f.Hints = m.listView.Hints()
 		// The list body must render before WindowStatus, which reports the
 		// window that render chose.
-		f.Body = m.listView.BodyLines(m.deps.clock.Now())
+		if m.startup.active && !m.listView.SearchOn && pal == nil {
+			ns := m.deps.listNamespace()
+			if ns == "" {
+				ns = "all namespaces"
+			}
+			f.Body = m.startupFrame(f).Lines(m.theme, "loading workflows in "+ns)
+		} else {
+			f.Body = m.listView.BodyLines(m.deps.clock.Now())
+		}
 		f.Status = m.listStatusCell()
 	}
 	if pal != nil {
@@ -1713,6 +1737,11 @@ func (m *Root) handleListLoaded(msg listLoadedMsg) tea.Cmd {
 	if msg.RequestID != 0 && m.listState.requestID != 0 && msg.RequestID != m.listState.requestID {
 		return nil // superseded by a newer list request
 	}
+	beat := m.endStartup()
+	return tea.Batch(m.applyListSnapshot(msg), beat)
+}
+
+func (m *Root) applyListSnapshot(msg listLoadedMsg) tea.Cmd {
 	m.endSpan("first_list", msg.RequestID, msg.Err != nil)
 	m.endSpan("allns", msg.RequestID, msg.Err != nil)
 	st := &m.listState

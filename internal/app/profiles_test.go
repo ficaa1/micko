@@ -286,10 +286,13 @@ func TestAnOvertakenSwitchClosesTheConnectionItCarries(t *testing.T) {
 func TestAFailedSwitchKeepsThePickerOpen(t *testing.T) {
 	conn := &fakeConnector{err: errors.New("port-forward readiness: timed out")}
 	m := profileRoot(t, conn)
-	m.Init()
-	cmd := m.switchProfile("prod")
-	msg := cmd().(profileConnectedMsg)
-	m.Update(msg)
+	cmd := m.Init()
+	resize(t, m, 100, 30)
+	m.deps.clock.(*testkit.FakeClock).Advance(time.Second)
+	m.Update(cmd())
+	if got := screen(m); !strings.Contains(got, "timed out") || strings.Contains(got, "░") {
+		t.Fatalf("connection error hidden:\n%s", got)
+	}
 	if !m.profileDialogOpen() {
 		t.Fatal("the picker closed onto a session with no connection")
 	}
@@ -647,9 +650,8 @@ func TestDeleteFromProfilePicker(t *testing.T) {
 			m := profileRoot(t, conn)
 			m.SetConnector(editableConnector{conn})
 			m.Adopt(mustConnect(t, conn, "dev"))
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			m.setInflight("list", 1, cancel)
+			list := m.Init()
+			_, tick := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 			keys(m, "P", "/")
 			typeKeys(m, name)
 			keys(m, "enter", "x")
@@ -657,10 +659,16 @@ func TestDeleteFromProfilePicker(t *testing.T) {
 			if !m.profileDialogOpen() || m.flash != "deleted profile: "+name || m.connected() != (name == "prod") {
 				t.Fatalf("after deleting %s: %q, connected %v", name, m.flash, m.connected())
 			}
-			if name == "dev" && (conn.closed != 1 || ctx.Err() == nil || m.profileCurrent != "" || m.conn != nil) {
+			m.deps.clock.(*testkit.FakeClock).Advance(time.Second)
+			_, next := m.Update(tick())
+			if (next != nil) != (name == "prod") {
+				t.Fatalf("after deleting %s: startup tick scheduled %v", name, next != nil)
+			}
+			reply := list().(listLoadedMsg)
+			if name == "dev" && (conn.closed != 1 || !reply.Canceled || m.profileCurrent != "" || m.conn != nil) {
 				t.Fatal("deleted connection still active")
 			}
-			if name == "prod" && (ctx.Err() != nil || conn.closed != 0 || m.profileCurrent != "dev") {
+			if name == "prod" && (reply.Canceled || conn.closed != 0 || m.profileCurrent != "dev") {
 				t.Fatal("deleting another profile disconnected the session")
 			}
 		})
