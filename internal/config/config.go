@@ -27,8 +27,8 @@ const (
 	// MaxRefreshInterval guards against effectively-disabled polling.
 	MaxRefreshInterval = 10 * time.Minute
 	// DefaultSkin is the skin used when neither the flag nor the file names
-	// one: the ANSI palette, which follows the terminal's own colours.
-	DefaultSkin = "default"
+	// one: micko's own colours, dark or light like the terminal's background.
+	DefaultSkin = "auto"
 )
 
 // Profile names a server and its credential source.

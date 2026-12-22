@@ -130,6 +130,24 @@ func TestFooterStylesKeysApartFromDescriptions(t *testing.T) {
 	}
 }
 
+// micko's own skins paint the cell after the name as the wordmark's cursor.
+// Other skins leave it in the band, and the header text is the same in all.
+func TestOwnSkinsPaintTheCursorAfterTheName(t *testing.T) {
+	f := base()
+	for skin, painted := range map[string]bool{"micko-dark": true, "micko-light": true, "nord": false} {
+		th := skinned(t, skin)
+		flat := th
+		flat.Cursor = th.Band
+		got, want := lines(f.Render(th))[0], lines(f.Render(flat))[0]
+		if (got != want) != painted {
+			t.Errorf("%s: cursor painted = %v, want %v: %q", skin, got != want, painted, got)
+		}
+		if text := ansi.Strip(got); !strings.Contains(text, " "+f.App+" ") {
+			t.Errorf("%s: header text = %q", skin, text)
+		}
+	}
+}
+
 // An empty mode leaves the header without a badge.
 func TestModeBadgeIsOptional(t *testing.T) {
 	th := skinned(t, "nord")

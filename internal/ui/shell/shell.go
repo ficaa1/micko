@@ -233,7 +233,12 @@ func (f Frame) headerBand(t shared.Theme) string {
 	if painted {
 		left = append(left, span{" ", t.Band})
 	}
-	left = append(left, span{oneLine(f.App), t.AppName})
+	name, version, versioned := strings.Cut(oneLine(f.App), " ")
+	left = append(left, span{name, t.AppName})
+	named := len(left)
+	if versioned {
+		left = append(left, span{" ", t.Cursor}, span{version, t.AppName})
+	}
 	var scope []span
 	if f.Namespace != "" {
 		scope = append(scope, span{"   ", t.Band}, span{"ns: ", t.Muted}, span{oneLine(f.Namespace), t.Text})
@@ -262,8 +267,7 @@ func (f Frame) headerBand(t shared.Theme) string {
 			server = nil
 		}
 		if spansWidth(left) > space {
-			name, _, _ := strings.Cut(oneLine(f.App), " ")
-			left[len(left)-1].text = name
+			left = left[:named]
 		}
 	}
 	left = append(left, server...)

@@ -11,7 +11,7 @@ import (
 // truecolorSkins are the skins with a palette of their own.
 var truecolorSkins = []string{
 	"catppuccin-latte", "catppuccin-mocha", "dracula", "gruvbox-dark", "gruvbox-light",
-	"monokai", "nord", "one-dark", "rose-pine", "rose-pine-dawn",
+	"micko-dark", "micko-light", "monokai", "nord", "one-dark", "rose-pine", "rose-pine-dawn",
 	"solarized-dark", "solarized-light", "tokyo-night",
 }
 
@@ -100,7 +100,7 @@ func TestUnknownSkinErrorListsTheValidNames(t *testing.T) {
 func TestEveryTruecolorSkinDefinesEveryToken(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	// Tokens drawn as a block of colour, whose background is the point.
-	backed := map[string]bool{"Selected": true, "Band": true, "BadgeReadOnly": true}
+	backed := map[string]bool{"Selected": true, "Band": true, "Cursor": true, "BadgeReadOnly": true}
 	for _, name := range truecolorSkins {
 		th := skinTheme(t, name, false)
 		if th.Skin != name {
@@ -125,7 +125,7 @@ func TestDefaultSkinStylesEveryTokenButTheTerminalDefaults(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	th := skinTheme(t, SkinDefault, false)
 	for field, s := range styles(th) {
-		if field == "Text" || field == "Band" {
+		if field == "Text" || field == "Band" || field == "Cursor" {
 			continue
 		}
 		if s.Render("x") == "x" {

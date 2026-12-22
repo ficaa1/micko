@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- micko has its own look, `micko-dark` and `micko-light`, and uses it when no
+  skin is set. It picks one from the terminal's background, and so does
+  `skin: auto`, which used to pick a Catppuccin skin. Set `skin: default` to
+  keep your terminal's own 16 colours.
+
 ## 0.9.5
 
 - Run `micko login` or press `Ctrl+L`, sign in, then click **Copy to

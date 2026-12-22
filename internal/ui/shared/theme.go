@@ -75,9 +75,12 @@ type Theme struct {
 
 	// Band is the header band's base: when it sets a background, the whole
 	// row is painted and every segment on it keeps that background.
-	// AppName styles the program name and version at its left end.
+	// AppName styles the program name and version at its left end, and
+	// Cursor the cell between the two, which micko's own skins paint as the
+	// cursor of the wordmark.
 	Band    lipgloss.Style
 	AppName lipgloss.Style
+	Cursor  lipgloss.Style
 
 	// BadgeReadOnly styles the read-only notice in the header.
 	BadgeReadOnly lipgloss.Style
@@ -146,6 +149,7 @@ func defaultTheme() Theme {
 		Title:         ansi("6").Bold(true),
 		Footer:        faint,
 		Band:          lipgloss.NewStyle(),
+		Cursor:        lipgloss.NewStyle(),
 		AppName:       ansi("6").Bold(true),
 		BadgeReadOnly: ansi("2").Bold(true),
 		HintKey:       ansi("6").Bold(true),
@@ -187,6 +191,7 @@ func plainTheme() Theme {
 		Title:          none,
 		Footer:         none,
 		Band:           none,
+		Cursor:         none,
 		AppName:        none,
 		BadgeReadOnly:  none,
 		HintKey:        none,
