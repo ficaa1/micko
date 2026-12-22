@@ -307,7 +307,7 @@ func (x *index) failureFinding(u unit, first, several bool) Finding {
 	f.Evidence = append(ev, f.Evidence...)
 	f.Next += c.next
 	if finishedPhase(x.in.Workflow.Summary.Phase) {
-		f.Next = joinSentence(f.Next, "Then retry the workflow (a, r) to rerun only what failed.")
+		f.Next = joinSentence(f.Next, "Then retry the workflow (a, R) to rerun only what failed.")
 	}
 	return f
 }
@@ -657,9 +657,9 @@ func (x *index) dependents(roots []unit) (Finding, bool) {
 	if len(names) > len(ev) {
 		ev = append(ev, Evidence{Label: "and", Text: plural(len(names)-len(ev), "more")})
 	}
-	next := "They run once the failure is fixed: retrying the workflow (a, r) reruns the failed steps and everything after them."
+	next := "They run once the failure is fixed: retrying the workflow (a, R) reruns the failed steps and everything after them."
 	if len(names) == 1 {
-		next = "It runs once the failure is fixed: retrying the workflow (a, r) reruns the failed steps and everything after them."
+		next = "It runs once the failure is fixed: retrying the workflow (a, R) reruns the failed steps and everything after them."
 	}
 	return Finding{Rule: RuleDependents, Severity: Info, Headline: head, Evidence: ev, Next: next}, true
 }
