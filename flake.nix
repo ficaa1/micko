@@ -1,5 +1,5 @@
 {
-  description = "Keyboard-first terminal UI for Argo Workflows";
+  description = "TUI for Argo Workflows";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

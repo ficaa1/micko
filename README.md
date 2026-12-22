@@ -8,7 +8,7 @@
   ~~"~~~"~~  |_| |_| |_||_| \___||_|\_\ \___/
 ```
 
-A keyboard-first terminal UI for [Argo Workflows](https://argoproj.github.io/workflows/).
+A TUI for [Argo Workflows](https://argoproj.github.io/workflows/).
 
 ![micko: the workflow list, a failed run's timeline and explanation, the filter and the cron list](docs/demo.gif)
 
