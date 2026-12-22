@@ -56,7 +56,7 @@ buildGoModule (finalAttrs: {
   doInstallCheck = true;
 
   meta = {
-    description = "Keyboard-first terminal UI for Argo Workflows";
+    description = "TUI for Argo Workflows";
     homepage = "https://github.com/ficaa1/micko";
     changelog = "https://github.com/ficaa1/micko/blob/v${finalAttrs.version}/CHANGELOG.md";
     license = lib.licenses.gpl3Only;

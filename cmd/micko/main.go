@@ -1,4 +1,4 @@
-// Command micko is a keyboard-first TUI for Argo Workflows.
+// Command micko is a TUI for Argo Workflows.
 //
 // Workflow actions are on unless --read-only turns them off, and each one
 // is confirmation-gated; --demo remains offline and never performs writes.
