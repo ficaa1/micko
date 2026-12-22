@@ -1,0 +1,77 @@
+<!--
+title: Connect to a cluster
+description: Create a profile, choose how to log in, and fix connection errors.
+-->
+<p class="lead">micko talks to the Argo Server, the same API the Argo UI uses. If the server has no address you can reach, micko opens a port-forward to it.</p>
+
+<h2 id="setup">Set up a profile</h2>
+<p>Run <code>micko</code>. With no profiles saved, it opens setup and asks for:</p>
+<ol>
+  <li>a context from your kubeconfig</li>
+  <li>the Argo Server it found in that cluster</li>
+  <li>the namespace your workflows run in</li>
+</ol>
+<p>micko then starts the port-forward and checks that the server answers. Name the profile to save it. The next time you run <code>micko</code>, it connects straight away.</p>
+<p>Setup needs <code>kubectl</code>, and a user who can list services in all namespaces and port-forward to the Argo Server. If yours can’t list services, <a href="#by-hand">write the profile by hand</a>.</p>
+
+<h2 id="login">Choose a login</h2>
+<p>If Argo wants credentials, setup asks how you log in.</p>
+<table>
+  <thead><tr><th>In Argo today</th><th>Mode</th><th>What micko needs</th></tr></thead>
+  <tbody>
+    <tr><td>The UI opens without a login</td><td><code>server</code></td><td>Nothing</td></tr>
+    <tr><td>You paste a token</td><td><code>token</code></td><td>An environment variable or a file that holds the token</td></tr>
+    <tr><td>Your Kubernetes credentials work</td><td><code>kube</code></td><td>Nothing. It uses your kubeconfig and refreshes expired logins</td></tr>
+    <tr><td>You click through single sign-on</td><td><code>sso</code></td><td>The address you open Argo at in your browser</td></tr>
+  </tbody>
+</table>
+<p>To change the mode later, press <kbd>P</kbd>, select the profile and press <kbd>e</kbd>.</p>
+
+<h2 id="sso">Log in with SSO</h2>
+<ol>
+  <li>Press <kbd>ctrl+l</kbd> in micko, or run <code>micko login</code>. Argo opens in your browser.</li>
+  <li>Log in, then click <b>Copy to clipboard</b> on the page Argo shows you.</li>
+</ol>
+<p>micko picks the token up from your clipboard. Over SSH it can’t read your clipboard, so paste into the prompt and press <kbd>enter</kbd>. When the login expires, press <kbd>ctrl+l</kbd> again.</p>
+<p>Some SSO setups let you open a workflow but not its logs. If you have access to the cluster with <code>kubectl</code>, edit the profile and set <code>fallbackKubeContext</code> to a context for the same cluster. micko then uses it for reads that Argo refuses. Actions still go through Argo.</p>
+
+<h2 id="certificates">Use a private or self-signed certificate</h2>
+<p>If setup can’t verify the server’s certificate, press <kbd>t</kbd> to trust it, or <kbd>c</kbd> to give micko your CA file. <kbd>t</kbd> turns off certificate checks for this profile, which is fine here because the traffic goes through the <code>kubectl</code> tunnel.</p>
+<p>For a server you connect to directly, set <code>caFile</code> in the profile to the absolute path of your CA file.</p>
+
+<h2 id="by-hand">Write a profile by hand</h2>
+<p>Profiles live in <code>~/.config/micko/config.yaml</code>. To connect through a port-forward, name the context and the Argo Server’s service:</p>
+<pre>profiles:
+  dev:
+    kubeContext: my-cluster
+    service: argo-workflows-server
+    serviceNamespace: argo
+    remotePort: 2746
+    server: https://127.0.0.1:2746
+    namespace: workflows
+    authMode: server</pre>
+<p>Use <code>http</code> in <code>server</code> if your Argo Server runs without TLS. micko picks a free local port itself.</p>
+<p>For an Argo Server you can already reach, you only need its address and a login. This profile uses a token:</p>
+<pre>profiles:
+  prod:
+    server: https://argo.example.com
+    namespace: workflows
+    tokenEnv: ARGO_TOKEN</pre>
+<p>Then set the token and connect:</p>
+<pre>export ARGO_TOKEN="$(argo auth token)"
+micko --profile prod</pre>
+
+<h2 id="clusters">Work with several clusters</h2>
+<p>Press <kbd>P</kbd> to switch profiles or add one. <kbd>d</kbd> makes the selected profile the one micko opens at startup.</p>
+<p>A skin per profile makes it harder to act on the wrong cluster. Edit the production profile and give it a skin you don’t use anywhere else.</p>
+
+<h2 id="problems">Fix connection problems</h2>
+<table>
+  <thead><tr><th>What you see</th><th>What to check</th></tr></thead>
+  <tbody>
+    <tr><td>401</td><td>The token is missing or expired, or the profile uses the wrong login mode. With SSO, press <kbd>ctrl+l</kbd>.</td></tr>
+    <tr><td>403</td><td>You’re logged in, but not allowed to read that namespace. Try <kbd>n</kbd> to pick another one.</td></tr>
+    <tr><td>A stale banner</td><td>The last refresh failed and you’re looking at older data. The message next to it says why. micko retries after a dropped connection, but after a 401, a 403 or a rate limit, press <kbd>r</kbd> once you’ve fixed the cause.</td></tr>
+    <tr><td>Setup finds no Argo Server</td><td>micko looks for the names and labels that the Argo manifests and Helm chart use. If your service is named differently, <a href="#by-hand">write the profile by hand</a>.</td></tr>
+  </tbody>
+</table>

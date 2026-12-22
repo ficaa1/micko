@@ -1,0 +1,99 @@
+<!--
+title: Configuration
+description: The config file, with every global, profile and notification setting.
+-->
+<p class="lead">micko reads <code>~/.config/micko/config.yaml</code>. Setup writes it for you, and you can change most settings in the app: press <kbd>P</kbd>, then <kbd>e</kbd> for a profile or <kbd>g</kbd> for global settings. Your comments in the file are kept.</p>
+
+<h2 id="example">Example</h2>
+<pre>currentProfile: dev
+skin: auto
+
+profiles:
+  dev:
+    kubeContext: my-cluster
+    service: argo-workflows-server
+    serviceNamespace: argo
+    remotePort: 2746
+    server: https://127.0.0.1:2746
+    namespace: workflows
+    authMode: server
+    insecureSkipTLSVerify: true
+
+  prod:
+    server: https://argo.example.com
+    namespace: workflows
+    tokenEnv: ARGO_TOKEN
+    skin: gruvbox-dark
+
+notifications:
+  suspended: true</pre>
+<p>The <a href="https://github.com/ficaa1/micko/blob/main/docs/micko.config.example.yaml">example config</a> in the repository has every key with a comment.</p>
+
+<h2 id="global">Global settings</h2>
+<table>
+  <thead><tr><th>Key</th><th>Sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>currentProfile</code></td><td>The profile to open at startup. Without it, micko shows the picker if you have more than one</td></tr>
+    <tr><td><code>refreshInterval</code></td><td>How often lists refresh, from <code>1s</code> to <code>10m</code>. The default is <code>5s</code></td></tr>
+    <tr><td><code>skin</code></td><td>The colours. See <a href="#skins">skins</a></td></tr>
+    <tr><td><code>redactValues</code></td><td><code>true</code> hides parameter and output values until you press <kbd>v</kbd></td></tr>
+    <tr><td><code>journal</code></td><td><code>false</code> stops micko from recording your actions</td></tr>
+    <tr><td><code>mascot</code></td><td><code>true</code> puts Mićko on top of the pane, <code>floor</code> puts him in the corner. He needs a terminal of 80 by 40</td></tr>
+  </tbody>
+</table>
+
+<h2 id="profile">Profile settings</h2>
+<table>
+  <thead><tr><th>Key</th><th>Sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>server</code></td><td>The Argo Server’s address. With a port-forward, only <code>http</code> or <code>https</code> and the path are used</td></tr>
+    <tr><td><code>namespace</code></td><td>The namespace your workflows run in</td></tr>
+    <tr><td><code>namespaces</code></td><td>More namespaces to offer in the picker, for ones micko can’t find itself</td></tr>
+    <tr><td><code>webURL</code></td><td>The address you open Argo at in a browser. Used by <kbd>o</kbd> and SSO</td></tr>
+    <tr><td><code>pipeCommand</code></td><td>The command <kbd>|</kbd> starts with in logs. The default is <code>lnav</code></td></tr>
+    <tr><td><code>skin</code>, <code>redactValues</code></td><td>Override the global setting for this profile</td></tr>
+  </tbody>
+</table>
+
+<h2 id="forward">Port-forward</h2>
+<table>
+  <thead><tr><th>Key</th><th>Sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>kubeContext</code></td><td>The kubeconfig context to use</td></tr>
+    <tr><td><code>service</code></td><td>The Argo Server’s service</td></tr>
+    <tr><td><code>serviceNamespace</code></td><td>The service’s namespace, if it differs from <code>namespace</code></td></tr>
+    <tr><td><code>remotePort</code></td><td>The service’s port, usually 2746</td></tr>
+  </tbody>
+</table>
+<p>Leave these out to connect to <code>server</code> directly.</p>
+
+<h2 id="login">Login and certificates</h2>
+<table>
+  <thead><tr><th>Key</th><th>Sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>authMode</code></td><td><code>token</code>, <code>server</code>, <code>kube</code> or <code>sso</code>. The default is <code>token</code>. <a href="../../guide/connect/#login">Which one to choose</a></td></tr>
+    <tr><td><code>tokenEnv</code></td><td>The environment variable that holds the token</td></tr>
+    <tr><td><code>tokenFile</code></td><td>The absolute path of a file that holds the token. Use this or <code>tokenEnv</code></td></tr>
+    <tr><td><code>fallbackKubeContext</code></td><td>With SSO, a context for the same cluster. micko uses it for reads that Argo refuses</td></tr>
+    <tr><td><code>caFile</code></td><td>The absolute path of the CA that signed the server’s certificate</td></tr>
+    <tr><td><code>insecureSkipTLSVerify</code></td><td><code>true</code> accepts any certificate. Keep it for port-forwards, where the traffic stays inside the <code>kubectl</code> tunnel</td></tr>
+  </tbody>
+</table>
+
+<h2 id="notifications">Notifications</h2>
+<table>
+  <thead><tr><th>Key</th><th>Sets</th></tr></thead>
+  <tbody>
+    <tr><td><code>suspended</code></td><td><code>true</code> notifies you when any listed workflow becomes suspended</td></tr>
+    <tr><td><code>watched</code></td><td><code>false</code> turns off notifications for workflows you watch</td></tr>
+    <tr><td><code>via</code></td><td>Any of <code>desktop</code>, <code>sound</code>, <code>bell</code> and <code>terminal</code></td></tr>
+    <tr><td><code>sound</code></td><td>The macOS system sound to play. The default is <code>Glass</code></td></tr>
+    <tr><td><code>activate</code></td><td>The macOS app that a click on a banner brings forward</td></tr>
+  </tbody>
+</table>
+<p>These go under <code>notifications</code>. The <a href="../../guide/notifications/">notifications guide</a> has examples.</p>
+
+<h2 id="skins">Skins</h2>
+<p>Without a setting, or with <code>auto</code>, micko uses <code>micko-dark</code> or <code>micko-light</code> to match a dark or light terminal. <code>default</code> uses your terminal’s own 16 colours. These are the truecolor skins:</p>
+<p><code>micko-dark</code> <code>micko-light</code> <code>catppuccin-mocha</code> <code>catppuccin-latte</code> <code>gruvbox-dark</code> <code>gruvbox-light</code> <code>nord</code> <code>dracula</code> <code>tokyo-night</code> <code>solarized-dark</code> <code>solarized-light</code> <code>one-dark</code> <code>rose-pine</code> <code>rose-pine-dawn</code> <code>monokai</code></p>
+<p>Every phase has a symbol and a word as well as a colour, so micko also works with <code>NO_COLOR</code> set.</p>

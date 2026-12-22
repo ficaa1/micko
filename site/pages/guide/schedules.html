@@ -1,0 +1,26 @@
+<!--
+title: Schedules, templates and the archive
+description: Check CronWorkflows, start workflows from templates, and open archived runs.
+-->
+<p class="lead">Press <kbd>:</kbd> to open the command palette, then type the name of the list you want.</p>
+
+<h2 id="cron">CronWorkflows</h2>
+<p>Type <code>:cron</code> to list your schedules with their last and next run. micko works out the next run the way Argo does, including time zones and daylight saving.</p>
+<figure>
+  <div class="shot" data-screen="cron" role="img" aria-label="List of three CronWorkflows with schedule, suspend state, last run and next run"></div>
+</figure>
+<ul>
+  <li><kbd>enter</kbd> lists the workflows a schedule has started.</li>
+  <li><kbd>i</kbd> shows its next five runs, its policies and the parameters each run gets.</li>
+  <li><kbd>a</kbd> starts a run now, or suspends or resumes the schedule.</li>
+</ul>
+<p>Starting a run now leaves the schedule as it is. Suspending a schedule doesn’t stop runs that are already going.</p>
+
+<h2 id="templates">Templates</h2>
+<p>Type <code>:tmpl</code> for WorkflowTemplates or <code>:cwftmpl</code> for ClusterWorkflowTemplates. <kbd>i</kbd> lists a template’s parameters, and <kbd>enter</kbd> the workflows started from it.</p>
+<p>To start a workflow, press <kbd>a</kbd> and choose submit. You can edit the parameters before you confirm, and you have to fill in the ones without a default. A ClusterWorkflowTemplate runs in your current namespace, which the confirmation shows. Switch with <code>:ns NAME</code> first if you need another one.</p>
+<p>micko starts workflows from templates and schedules that already exist. To write a new one, use the Argo UI or <code>kubectl</code>.</p>
+
+<h2 id="archive">Archived workflows</h2>
+<p>Type <code>:aw</code> to list the workflow archive, newest first. It includes runs that are gone from the cluster. <kbd>enter</kbd> opens one with its tree, timeline and report.</p>
+<p>You can’t run actions on archived workflows. Their logs are usually gone too, unless the workflow set <code>archiveLogs</code>.</p>

@@ -7,14 +7,14 @@
   const status = document.getElementById('status');
   const host = document.getElementById('term');
 
-  // micko's monokai skin, which the site draws its screens in.
+  // micko's dark skin, which the site draws its screens in.
   const theme = {
-    background: '#272822', foreground: '#f8f8f2', cursor: '#f8f8f2', cursorAccent: '#272822',
-    selectionBackground: '#49483e',
-    black: '#272822', red: '#f92672', green: '#a6e22e', yellow: '#e6db74',
-    blue: '#66d9ef', magenta: '#ae81ff', cyan: '#a1efe4', white: '#f8f8f2',
-    brightBlack: '#75715e', brightRed: '#f92672', brightGreen: '#a6e22e', brightYellow: '#e6db74',
-    brightBlue: '#66d9ef', brightMagenta: '#ae81ff', brightCyan: '#a1efe4', brightWhite: '#f9f8f5',
+    background: '#1f1a17', foreground: '#efe4cf', cursor: '#efe4cf', cursorAccent: '#1f1a17',
+    selectionBackground: '#4a3f36',
+    black: '#1f1a17', red: '#f4604e', green: '#b3c661', yellow: '#f2c14e',
+    blue: '#9dadf0', magenta: '#d39ac4', cyan: '#9dadf0', white: '#efe4cf',
+    brightBlack: '#6a5c4f', brightRed: '#f4604e', brightGreen: '#b3c661', brightYellow: '#f2c14e',
+    brightBlue: '#9dadf0', brightMagenta: '#d39ac4', brightCyan: '#9dadf0', brightWhite: '#fbf8f1',
   };
 
   const script = (src) => new Promise((ok, fail) => {
@@ -84,7 +84,7 @@
 
   async function run() {
     term.reset();
-    globalThis.mickoTerminal = { cols: term.cols, rows: term.rows, skin: 'monokai', write: (b) => term.write(b) };
+    globalThis.mickoTerminal = { cols: term.cols, rows: term.rows, skin: 'micko-dark', write: (b) => term.write(b) };
     const go = new Go();
     const instance = await WebAssembly.instantiate(module, go.importObject);
     gate.hidden = true;
@@ -96,9 +96,10 @@
     go._scheduledTimeouts.clear();
     globalThis.mickoTerminal = null;
     status.textContent = 'The demo ended.';
-    start.textContent = '▶ restart demo';
+    start.textContent = 'Restart the demo';
     start.disabled = false;
     gate.hidden = false;
+    start.focus();
   }
 
   start.addEventListener('click', async () => {
