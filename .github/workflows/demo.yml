@@ -122,7 +122,8 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          VHS_NO_SANDBOX=true vhs docs/demo.tape
+          # Without COLORTERM micko draws its skins in the nearest of 256 colours.
+          COLORTERM=truecolor VHS_NO_SANDBOX=true vhs docs/demo.tape
           ls -l docs/demo.gif
 
       - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
