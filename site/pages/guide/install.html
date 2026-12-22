@@ -1,0 +1,28 @@
+<!--
+title: Install
+description: Install micko with a package manager, Go or a release binary, then try the demo.
+-->
+<p class="lead">micko is a single program that runs on your machine. Nothing gets installed in the cluster.</p>
+
+<h2 id="homebrew">Homebrew</h2>
+<pre>brew install ficaa1/tap/micko</pre>
+
+<h2 id="mise">mise</h2>
+<pre>mise use -g github:ficaa1/micko</pre>
+
+<h2 id="nix">Nix</h2>
+<pre>nix profile install github:ficaa1/micko/stable</pre>
+<p>This needs flakes enabled. The <code>stable</code> branch follows releases and supports Linux and Apple silicon Macs. On an Intel Mac, use Homebrew or a release binary.</p>
+
+<h2 id="go">Go</h2>
+<pre>go install github.com/ficaa1/micko/cmd/micko@latest</pre>
+<p>You need Go 1.25 or later.</p>
+
+<h2 id="binary">Release binary</h2>
+<p>The <a href="https://github.com/ficaa1/micko/releases">releases page</a> has archives for macOS, Linux and Windows, each for x86_64 and ARM64, and a <code>checksums.txt</code> to verify them. Unpack one and put <code>micko</code> on your PATH.</p>
+<p>The Windows build passes its tests but hasn’t been used in a real Windows terminal yet. If you try it, <a href="https://github.com/ficaa1/micko/issues">open an issue</a> and say how it went.</p>
+
+<h2 id="demo">Try the demo</h2>
+<pre>micko --demo</pre>
+<p>The demo runs offline with twelve synthetic workflows in different states. It’s read-only. Press <kbd>/</kbd> to filter the list, or <kbd>X</kbd> on a failed run to see why it failed. There is also a <a href="../../demo/">browser version</a>.</p>
+<p>micko needs a terminal of at least 60 columns and 12 rows. From 124 columns, the workflow list also shows progress.</p>

@@ -1,0 +1,43 @@
+<!--
+title: Logs and events
+description: Follow, search, filter and pipe logs, and read Kubernetes events.
+-->
+<p class="lead">micko opens logs for one pod or for the whole workflow. Workflow logs combine every pod and label each line with the step that wrote it.</p>
+<figure>
+  <div class="shot" data-screen="logs" data-crop="logs 2,4,16" role="img" aria-label="Logs of all pods in a workflow, each line labelled with its step"></div>
+</figure>
+
+<h2 id="open">Open logs</h2>
+<ul>
+  <li>For the whole workflow, press <kbd>l</kbd> in the workflow list.</li>
+  <li>For one pod, open the workflow, select the pod in the tree or timeline and press <kbd>enter</kbd>.</li>
+  <li>For the pod that failed, press <kbd>X</kbd>, then <kbd>l</kbd>.</li>
+</ul>
+<p>If the pod has several containers, press <kbd>c</kbd>, type the name of the one you want and press <kbd>enter</kbd>.</p>
+
+<h2 id="follow">Follow a running workflow</h2>
+<p>New lines appear as pods write them, including pods that start later. <kbd>space</kbd> stops the scrolling so you can read, and micko keeps collecting in the background. <kbd>f</kbd> jumps back to the newest line and follows it.</p>
+
+<h2 id="search">Search and filter</h2>
+<p>Press <kbd>/</kbd>, type a search and press <kbd>enter</kbd>. <kbd>n</kbd> and <kbd>N</kbd> step through the matches, and <kbd>&amp;</kbd> hides every other line.</p>
+<p>If long lines are cut off, <kbd>w</kbd> wraps them. <kbd>L</kbd> hides the step labels, and <kbd>ctrl+t</kbd> shows or hides the server’s timestamps.</p>
+
+<h2 id="pipe">Pipe to another program</h2>
+<p>Press <kbd>|</kbd> and then <kbd>enter</kbd> to open the lines micko has collected in <code>lnav</code>. To use another program, replace <code>lnav</code> in the prompt with any shell command. You can change the default with <code>pipeCommand</code> in the <a href="../../docs/configuration/">configuration</a>.</p>
+<p>For example, this saves the log to a file:</p>
+<pre>cat &gt; transform.log</pre>
+<p>Piping needs <code>/bin/sh</code>, so it doesn’t work on Windows or in the browser demo.</p>
+
+<h2 id="missing">When a log is missing or incomplete</h2>
+<ul>
+  <li>micko keeps the newest 10,000 lines, or 8 MiB. Older lines drop off the top.</li>
+  <li>Kubernetes deletes a pod’s log together with the pod. Argo can still show it if the workflow sets <code>archiveLogs</code>.</li>
+  <li>If you can open a workflow but not its logs, your SSO role may not allow it. The connection guide explains the <a href="../connect/#sso">Kubernetes fallback</a>.</li>
+</ul>
+
+<h2 id="events">Read Kubernetes events</h2>
+<p>Press <kbd>E</kbd> on a workflow to stream the events about it and its pods. This is where you see image pull errors, scheduling problems and back-offs.</p>
+<figure>
+  <div class="shot" data-screen="events" data-crop="events_s 2,4,14" role="img" aria-label="Kubernetes events for demo-release-gate with age, type, reason, object, count and message"></div>
+</figure>
+<p><kbd>s</kbd> puts warnings first, <kbd>/</kbd> filters and <kbd>y</kbd> copies the table. Kubernetes keeps events for about an hour by default, so an older run may have none left.</p>

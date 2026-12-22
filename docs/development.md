@@ -45,6 +45,25 @@ through a replace in `dist/web.mod`; `go.mod` itself is unchanged. CI builds
 the demo on every check, so a bubbletea update the file no longer fits fails
 there. The pages workflow builds and publishes it with the site.
 
+## Guide and docs pages
+
+The site's user guide and docs are HTML fragments in `site/pages/guide/` and
+`site/pages/docs/`. `site/pages.mjs` wraps them in the shared layout and builds
+the menu. A new page needs a fragment with a `title:` and `description:`
+comment and an entry in `SECTIONS`. To read them locally:
+
+```sh
+node site/pages.mjs && python3 -m http.server -d site 8000   # then open /guide/
+```
+
+The built pages stay out of git. The pages workflow builds and publishes them.
+A `<div class="shot" data-screen="NAME">` shows a terminal screen recorded by
+`site/capture.fish`.
+
+Mićko in the wordmark is a set of frames in `site/img/bird/`, rendered from a
+Blender model that is not in this repository. `sheets.json` gives each
+frame's place, and `site/bird.js` plays them.
+
 ## Architecture
 
 The app uses Bubble Tea v2 and a standard-library HTTP adapter for Argo's REST

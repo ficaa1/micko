@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>micko – Terminal UI for Argo Workflows</title>
 <meta name="description" content="micko is a terminal UI for Argo Workflows. Browse runs and investigate failures using pod logs and Kubernetes events.">
+<meta name="theme-color" content="#efe4cf">
 <meta property="og:title" content="micko – Terminal UI for Argo Workflows">
 <meta property="og:description" content="micko is a terminal UI for Argo Workflows. Browse runs and investigate failures using pod logs and Kubernetes events.">
 <meta property="og:type" content="website">
@@ -18,386 +19,175 @@
 <link rel="preload" href="fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/JetBrainsMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script>
+  // The opening plays on arrival and on reload, not when you come back from a page of this site.
+  (() => {
+    const root = document.documentElement, { type } = performance.getEntriesByType('navigation')[0] ?? {};
+    const back = type === 'back_forward' || (type !== 'reload' && document.referrer.startsWith(new URL('.', location).href));
+    root.classList.add('js');
+    if (!back && !location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches) root.classList.add('opening');
+  })();
+</script>
 </head>
 <body>
-<div class="paper"></div>
-
-<header class="top">
-  <div class="wrap">
-    <a class="brand grad" href="#">micko</a>
-    <nav>
-      <a class="opt" href="#features">features</a>
-      <a class="opt" href="#micko">Mićko</a>
-      <a href="#install">install</a>
-      <a class="opt" href="https://github.com/ficaa1/micko/blob/main/docs/usage.md">docs</a>
-      <a class="gh" href="https://github.com/ficaa1/micko">GitHub</a>
-    </nav>
-  </div>
+<header class="wrap top">
+  <nav aria-label="Main">
+    <a class="opt" href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="guide/">Guide</a>
+    <a href="docs/">Docs</a>
+    <a href="https://github.com/ficaa1/micko">GitHub</a>
+  </nav>
 </header>
 
 <main>
-  <div class="hero wrap">
-    <h1 class="mark"><span class="grad">micko</span><span class="blk"></span></h1>
-    <p class="tagline">A keyboard-first terminal UI for Argo Workflows</p>
-    <ul class="phases">
-      <li class="chip"><span style="color:var(--olive)">✓</span> Succeeded</li>
-      <li class="chip"><span style="color:var(--blue)">●</span> Running</li>
-      <li class="chip"><span style="color:var(--ochre)">◐</span> Suspended</li>
-      <li class="chip"><span style="color:var(--red)">✗</span> Failed</li>
-      <li class="chip"><span style="color:var(--soft)">○</span> Pending</li>
-    </ul>
-    <div class="card try">
-      <div class="ln"><span class="ps">$</span> brew install ficaa1/tap/micko <button class="copy" data-copy="brew install ficaa1/tap/micko">copy</button></div>
-      <div class="ln"><span class="ps">$</span> micko --demo <button class="copy" data-copy="micko --demo">copy</button></div>
-      <div class="cm"># offline demo with synthetic workflows</div>
-      <a class="web" href="demo/">▶ run the demo in your browser</a>
+  <section class="hero wrap">
+    <div class="mark">
+      <h1><span class="sr">micko</span><span aria-hidden="true"><b>m</b><b>i</b><b>c</b><b>k</b><b>o</b></span></h1>
+      <span class="blk" aria-hidden="true"></span>
+      <span class="perch" aria-hidden="true"></span>
+      <noscript><img class="still" src="img/bird/still.webp" alt=""></noscript>
+      <span class="cells" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="status" aria-hidden="true">demo-nightly-report <span class="count"></span> <span class="was">● Running</span><span class="now">✗ Failed</span></span>
     </div>
-
-    <div class="film win">
-      <div class="bar">
-        <i></i><i></i><i></i><b>60s tour</b>
-        <div class="ctl" hidden>
-          <button class="pill" data-play>▶ play</button>
-          <button class="pill red" data-sound>sound off</button>
-        </div>
-      </div>
-      <video muted loop playsinline controls preload="none" poster="media/poster.jpg"
-        aria-label="Trace a failed Argo workflow to its pod log in micko (60 seconds)">
-        <source src="media/tour-av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
-        <source src="media/tour-h264.mp4" type="video/mp4">
-      </video>
-    </div>
-  </div>
-
-  <section id="features" class="wrap center">
-    <div class="kicker">what micko does</div>
-    <h2>Terminal UI for Argo Workflows</h2>
-    <div class="jobs">
-      <article class="card job">
-        <div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="screen" data-screen="list"></div></div>
-        <h3>Browse <span><kbd>↑↓</kbd><kbd>⏎</kbd></span></h3>
-        <div class="rule" style="background:var(--blue)"></div>
-        <p>Every run with its phase, progress and why it failed.</p>
-      </article>
-      <article class="card job">
-        <div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="screen" data-screen="explain"></div></div>
-        <h3>Explain <span><kbd>T</kbd><kbd>X</kbd></span></h3>
-        <div class="rule" style="background:var(--red)"></div>
-        <p>A timeline of the run and a report on what went wrong.</p>
-      </article>
-      <article class="card job">
-        <div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="screen" data-screen="logs"></div></div>
-        <h3>Follow <span><kbd>l</kbd><kbd>E</kbd></span></h3>
-        <div class="rule" style="background:var(--ochre)"></div>
-        <p>Logs labelled by step, and Kubernetes events as they arrive.</p>
-      </article>
-      <article class="card job">
-        <div class="win"><div class="bar"><i></i><i></i><i></i></div><div class="screen" data-screen="marks"></div></div>
-        <h3>Act <span><kbd>a</kbd></span></h3>
-        <div class="rule" style="background:var(--olive)"></div>
-        <p>Resume, retry, stop or delete. Each action asks first and is never retried.</p>
-      </article>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat in">
-      <div class="copy-side">
-        <div class="kicker">the workflow list</div>
-        <h2>The workflow list</h2>
-        <p>The list shows each run's phase as a symbol and a label. Where there is room, columns show a progress bar and the workflow's message.</p>
-        <p>The default sort puts suspended runs at the top, including runs waiting at approval gates.</p>
-        <div class="keys"><span><kbd>⏎</kbd> open</span><span><kbd>w</kbd> wide columns</span><span><kbd>s</kbd> sort</span><span><kbd>0</kbd> all namespaces</span></div>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>micko --demo</b></div><div class="screen" data-screen="list"></div></div>
+    <div class="lede">
+      <p class="say">A keyboard-first terminal UI for Argo Workflows</p>
+      <div class="go">
+        <button class="cmd" data-copy="brew install ficaa1/tap/micko"><span><i>$</i> brew install ficaa1/tap/micko</span><b>Copy</b></button>
+        <p><a href="demo/">Run the demo in your browser</a><button class="link" data-film>Watch the 60s tour</button></p>
       </div>
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="feat flip in">
-      <div class="copy-side">
-        <div class="kicker">timeline</div>
-        <h2>The run as a Gantt chart</h2>
-        <p>Pods and approval gates are bars coloured by phase. DAG, Steps and Retry nodes bracket the time their children took, and a running workflow ends at a <code>now</code> line.</p>
-        <p>The <code>◆</code> marks nodes on the critical path. Shading before a bar shows how long the node waited after its dependencies finished.</p>
-        <div class="keys"><span><kbd>T</kbd> timeline</span><span><kbd>i</kbd> node info</span><span><kbd>⏎</kbd> pod log</span></div>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>demo-nightly-report</b></div><div class="screen" data-screen="timeline"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat in">
-      <div class="copy-side">
-        <div class="kicker">explain</div>
-        <h2>Diagnose workflow failures</h2>
-        <p>micko applies local rules to workflow data, pod logs and Kubernetes events to build the report.</p>
-        <p>micko reads the end of a failing pod's log and includes excerpts such as error messages and tracebacks. Findings can suggest what to check next.</p>
-        <p>The report shows relevant Kubernetes warnings with the reason and repeat count.</p>
-        <div class="keys"><span><kbd>X</kbd> explain</span><span><kbd>y</kbd> copy the report</span><span><kbd>l</kbd> failing log</span></div>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>demo-nightly-report</b></div><div class="screen" data-screen="explain"></div></div>
-        <span class="note pill" style="left:6%;bottom:-18px">up to eight lines from the pod log</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat flip in">
-      <div class="copy-side">
-        <div class="kicker">nodes</div>
-        <h2>Browse the workflow tree</h2>
-        <p>A Steps node lists its steps in order. DAG tasks appear in dependency order and show which tasks they depend on. A Retry node groups its attempts and shows their exit codes. The exit handler has a separate tree.</p>
-        <div class="keys"><span><kbd>space</kbd> fold</span><span><kbd>i</kbd> node details</span><span><kbd>/</kbd> find</span></div>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>demo-nightly-report</b></div><div class="screen" data-screen="nodes"></div></div>
-        <span class="note pill red" style="right:4%;bottom:-18px">retries nest under their Retry node</span>
+  <section id="features" class="run">
+    <div class="wrap">
+      <h2>Diagnose workflow failures</h2>
+      <div class="walk">
+        <div class="stage" aria-hidden="true"></div>
+        <ol class="steps">
+          <li>
+            <kbd>/</kbd>
+            <h3>Filter workflows</h3>
+            <p>Match on name, phase, age, label or parameter. <code>tab</code> completes fields and values, and <code>enter</code> applies the filter.</p>
+            <div class="shot" data-screen="filter" data-hot="Search:|nightly" data-crop="filter_s 2,2,5" role="img" aria-label="The workflow list filtered to one failed run, demo-nightly-report"></div>
+          </li>
+          <li>
+            <kbd>T</kbd>
+            <h3>Timeline</h3>
+            <p><code>transform</code> failed three times. Shading shows how long each attempt waited, and <code>◆</code> marks the critical path.</p>
+            <div class="shot" data-screen="timeline" data-hot="transform\(" role="img" aria-label="Timeline of demo-nightly-report with three failed attempts of transform"></div>
+          </li>
+          <li>
+            <kbd>X</kbd>
+            <h3>Failure report</h3>
+            <p>micko builds it from workflow data, pod logs and Kubernetes events. It quotes up to eight lines from the failing pod’s log. <code>y</code> copies the report as plain text.</p>
+            <div class="shot" data-screen="explain" data-hot="failed all 3|column 'rev" data-crop="explain 2,4,5 40,15,20" role="img" aria-label="Failure report: transform failed all 3 attempts with exit code 1"></div>
+          </li>
+          <li>
+            <kbd>l</kbd>
+            <h3>Pod log</h3>
+            <p>From the report, <code>l</code> opens the log of the pod that failed. Here the column <code>revenue_eur</code> has 312 missing values.</p>
+            <div class="shot" data-screen="podlog" data-hot="ERROR" data-crop="podlog 23,5,12" role="img" aria-label="Pod log with the error: column revenue_eur has 312 nulls, schema requires non-null"></div>
+          </li>
+        </ol>
       </div>
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="feat in">
-      <div class="copy-side">
-        <div class="kicker">logs &amp; events</div>
-        <h2>Read pod logs and events</h2>
-        <p>Workflow logs combine pod output and label each line by step. Search the logs or filter them as in <code>less</code>. You can pipe the buffered lines to <code>lnav</code>.</p>
-        <p>The Events view streams Kubernetes events for the workflow and its pods.</p>
-        <div class="keys"><span><kbd>l</kbd> logs</span><span><kbd>&amp;</kbd> only matches</span><span><kbd>|</kbd> pipe</span><span><kbd>E</kbd> events</span></div>
-      </div>
-      <div class="shot stack">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>logs</b></div><div class="screen" data-screen="logs"></div></div>
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>events</b></div><div class="screen" data-screen="events"></div></div>
-      </div>
+  <section class="wrap keys">
+    <div>
+      <h2>Keybindings</h2>
+      <p><a href="docs/keybindings/">Keybinding reference</a></p>
     </div>
+    <dl>
+      <div><dt><kbd>⏎</kbd></dt><dd>Open the workflow tree, with retries grouped under their Retry node</dd></div>
+      <div><dt><kbd>a</kbd></dt><dd>Resume, retry, stop or delete. micko asks for confirmation and sends each action once</dd></div>
+      <div><dt><kbd>E</kbd></dt><dd>Stream Kubernetes events for the workflow and its pods</dd></div>
+      <div><dt><kbd>space</kbd></dt><dd>Mark runs, then act on all of them</dd></div>
+      <div><dt><kbd>W</kbd></dt><dd>Watch a run and get notified when its phase changes</dd></div>
+      <div><dt><kbd>:</kbd></dt><dd>Open CronWorkflows, templates or the archive from the command palette</dd></div>
+      <div><dt><kbd>P</kbd></dt><dd>Switch profile</dd></div>
+      <div><dt><kbd>o</kbd></dt><dd>Open the workflow in the Argo UI</dd></div>
+    </dl>
   </section>
 
-  <section id="filter" class="wrap">
-    <div class="feat flip in">
-      <div class="copy-side">
-        <div class="kicker">workflow filters</div>
-        <div class="query"><span class="sl">/ </span><span class="t"></span><span class="c"></span></div>
-        <p>The workflow list filters as you type. Use a word to match workflow names or a field to match details such as labels and parameters.</p>
-        <table class="q">
-          <tr><td>etl|report</td><td>either name</td></tr>
-          <tr><td>!etl</td><td>exclude names containing etl</td></tr>
-          <tr><td>~ddp</td><td>letters in order</td></tr>
-          <tr><td>/^demo-.*$/</td><td>a regular expression</td></tr>
-          <tr><td>dur&gt;10m</td><td>run time</td></tr>
-          <tr><td>label:team=data</td><td>a label</td></tr>
-          <tr><td>param:env=prod</td><td>a parameter</td></tr>
-          <tr><td>cron=etl-hourly</td><td>started by this CronWorkflow</td></tr>
-        </table>
-        <p>Use <kbd>tab</kbd> to complete fields and values, including labels and parameters. Use <kbd>↑</kbd><kbd>↓</kbd> to recall up to 50 filters.</p>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>micko --demo</b></div><div class="screen"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat in">
-      <div class="copy-side">
-        <div class="kicker">command palette</div>
-        <h2>Find and run commands</h2>
-        <p>Press <kbd>:</kbd> on any screen to open the command palette with fuzzy matching.</p>
-        <p><code>:cron</code> lists CronWorkflows with their next run, computed the way the Argo controller does it, time zones and daylight saving included. <code>:tmpl</code>, <code>:cwftmpl</code> and <code>:aw</code> list templates, cluster templates and archived runs.</p>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>:cron</b></div><div class="screen" data-screen="cron"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat flip in">
-      <div class="copy-side">
-        <div class="kicker">marks &amp; bulk actions</div>
-        <h2>Act on marked runs</h2>
-        <p>Mark workflows with <kbd>space</kbd> and press <kbd>a</kbd> to see how many qualify for each action. After you confirm, micko checks each run again just before sending, sends one request at a time and never retries.</p>
-        <p>On template and cron lists, <kbd>a</kbd> opens the actions menu. Edit parameters when you submit a template or start a CronWorkflow immediately. The cron menu can also suspend or resume its schedule. To edit parameters for a resubmit, open the workflow first.</p>
-        <p>Every action asks for confirmation (<kbd>enter</kbd> to confirm, <kbd>esc</kbd> or <kbd>c</kbd> to cancel). Use <code>--read-only</code> to disable actions for the session.</p>
-        <div class="outcomes">
-          <div><b style="color:var(--olive)">CONFIRMED</b>end state observed</div>
-          <div><b style="color:var(--blue)">ACCEPTED</b>applied, end state not yet seen</div>
-          <div><b style="color:var(--ochre)">REFUSED</b>nothing was sent</div>
-          <div><b style="color:var(--red)">UNKNOWN</b>inspect before acting again</div>
-        </div>
-      </div>
-      <div class="shot">
-        <div class="win"><div class="bar"><i></i><i></i><i></i><b>3 marked</b></div><div class="screen" data-screen="marks"></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat in">
-      <div class="copy-side">
-        <div class="kicker">notifications</div>
-        <h2>Watch workflow runs</h2>
-        <p>Press <kbd>W</kbd> to watch the selected run or all marked runs. micko sends notifications for phase changes and deletions.</p>
-        <p>Choose the terminal bell or a terminal notification in the config. macOS also supports desktop banners and sounds. Set <code>notifications.suspended: true</code> to get notifications when any listed workflow becomes suspended.</p>
-        <div class="keys"><span><kbd>W</kbd> watch, again to stop</span><span><kbd>space</kbd> mark</span></div>
-      </div>
-      <div class="shot">
-        <div class="pings">
-          <div class="card ping"><span class="ico"></span><div><div class="hd"><b>demo-release-gate</b><span>now</span></div><div class="ns">demo</div><div>Running → Suspended</div></div></div>
-          <div class="card ping"><span class="ico"></span><div><div class="hd"><b>demo-nightly-report</b><span>2m ago</span></div><div class="ns">demo</div><div>Running → Failed</div></div></div>
-          <div class="card ping"><span class="ico"></span><div><div class="hd"><b>demo-cleanup</b><span>9m ago</span></div><div class="ns">demo</div><div>deleted; no longer watched</div></div></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <div class="feat flip in">
-      <div class="copy-side">
-        <div class="kicker">connect</div>
-        <h2>Connect to a cluster</h2>
-        <p>Run <code>micko</code> to open setup if you have no profiles. Pick a kube context and select the Argo Server and workflow namespace. micko tests the connection through a port-forward and prompts for token or TLS settings if needed.</p>
-        <p>Press <kbd>P</kbd> and select <code>+ new profile</code> to add a connection. You can also edit profiles in <code>~/.config/micko/config.yaml</code>. Set a different skin per profile to distinguish clusters by colour.</p>
-        <div class="facts">
-          <div><b>kubectl port-forward</b>micko starts the forward and closes it on exit.</div>
-          <div><b>Argo authentication</b>Server mode needs no token. Token mode reads one from an environment variable or file and never logs it.</div>
-          <div><b>TLS certificates</b>Set <code>caFile</code> for a private CA or trust a self-signed certificate over a port-forward.</div>
-          <div><b>--read-only</b>Disable write actions for this session.</div>
-        </div>
-      </div>
-      <div class="shot">
-        <div class="card yaml"><span class="k">profiles:</span>
-  <span class="k">dev:</span>
-    <span class="k">kubeContext:</span> <span class="s">my-cluster</span>
-    <span class="k">service:</span> <span class="s">argo-workflows-server</span>
-    <span class="k">serviceNamespace:</span> <span class="s">argo</span>
-    <span class="k">remotePort:</span> <span class="s">2746</span>
-    <span class="k">server:</span> <span class="s">https://127.0.0.1:2746</span>
-    <span class="k">namespace:</span> <span class="s">workflows</span>
-    <span class="k">authMode:</span> <span class="s">server</span>
-    <span class="k">insecureSkipTLSVerify:</span> <span class="s">true</span>   <span class="c"># self-signed</span>
-  <span class="k">prod:</span>
-    <span class="k">server:</span> <span class="s">https://argo.example.com</span>
-    <span class="k">namespace:</span> <span class="s">workflows</span>
-    <span class="k">tokenFile:</span> <span class="s">/run/secrets/argo-token</span>
-    <span class="k">skin:</span> <span class="s">dracula</span>   <span class="c"># tell clusters apart</span></div>
-      </div>
-    </div>
-  </section>
-
-  <section id="argo-ui" class="wrap center">
-    <div class="kicker">Argo UI</div>
-    <h2>Use it with the Argo UI</h2>
-    <p>micko reads workflows from the same Argo Server as the web UI. Press <kbd>o</kbd> to open the selected workflow in the Argo UI if the profile sets <code>webURL</code>.</p>
-    <div class="facts">
-      <div><b>in your terminal</b>Every view and action is on a key. <kbd>?</kbd> lists them.</div>
-      <div><b>every namespace in one list</b><code>:all</code>, narrowed by a query.</div>
-      <div><b>many runs at once</b>Mark them, then act. Each action is confirmed.</div>
-      <div><b>your parameters</b>Edit them when you submit a template, run a cron now or resubmit.</div>
-      <div><b>create and edit in the UI</b>micko starts runs from existing templates and schedules. It doesn’t write manifests.</div>
-      <div><b>SSO sign-in in the UI</b>micko uses a token, or none in server auth mode.</div>
-    </div>
-  </section>
-
-  <section id="skins" class="wrap center">
-    <div class="kicker">skins</div>
-    <h2>13 truecolor skins</h2>
-    <p><code>--skin auto</code> picks dark or light to match your terminal. <code>NO_COLOR</code> works too: every phase also has a symbol and a word, so colour never carries meaning on its own.</p>
-    <div class="skins">
-      <button data-skin="catppuccin-mocha">catppuccin-mocha</button>
-      <button data-skin="catppuccin-latte">catppuccin-latte</button>
-      <button data-skin="gruvbox-dark">gruvbox-dark</button>
-      <button data-skin="gruvbox-light">gruvbox-light</button>
-      <button data-skin="nord">nord</button>
-      <button data-skin="dracula">dracula</button>
-      <button data-skin="tokyo-night">tokyo-night</button>
-      <button data-skin="solarized-dark">solarized-dark</button>
-      <button data-skin="solarized-light">solarized-light</button>
-      <button data-skin="one-dark">one-dark</button>
-      <button data-skin="rose-pine">rose-pine</button>
-      <button data-skin="rose-pine-dawn">rose-pine-dawn</button>
-      <button data-skin="monokai">monokai</button>
-    </div>
-    <div class="win skinwin"><div class="bar"><i></i><i></i><i></i><b>micko --skin</b></div><div class="screen"></div></div>
-  </section>
-
-  <section id="micko" class="wrap">
-    <div class="bird in">
-      <div class="photos">
-        <figure class="photo">
-          <span class="tape"></span>
-          <img src="img/micko-perch.jpg" alt="Mićko, an eastern rosella with a red head and yellow and blue plumage" loading="lazy" width="900" height="676">
-          <figcaption>the real Mićko</figcaption>
-        </figure>
-        <figure class="photo front">
-          <span class="tape"></span>
-          <img src="img/micko-monitor.jpg" alt="Mićko perched on top of a monitor, leaning his head over its edge" loading="lazy" width="675" height="900">
-          <figcaption>his usual spot</figcaption>
-        </figure>
-      </div>
+  <section id="skins" class="skins">
+    <div class="strip" aria-hidden="true"></div>
+    <div class="wrap">
+      <h2>15 truecolor skins</h2>
       <div>
-        <div class="kicker">the mascot</div>
-        <h2>And Mićko</h2>
-        <p>micko is named after my bird Mićko, diminutive for Milan, and he lives in the app too. He's off by default. <code>--mascot</code> perches him on top of the pane, where he blinks, dozes and looks around. <code>--mascot=floor</code> sits him in the corner, where now and then he hops over to kiss himself in his mirror. He's already a big narcissist as it is, this might push him over the top :)</p>
-        <div class="win" style="margin-top:28px"><div class="bar"><i></i><i></i><i></i><b>micko --mascot</b></div><div class="screen" data-rows="40"></div></div>
+        <p>micko picks <code>micko-dark</code> or <code>micko-light</code> to match your terminal, unless you set another one. Set a skin per profile to tell clusters apart.</p>
+        <div class="names" role="group" aria-label="Preview a skin"></div>
       </div>
     </div>
   </section>
 
-  <section id="install" class="wrap center">
-    <div class="kicker">install</div>
-    <h2>Install and try micko</h2>
-    <p>Use <code>micko --demo</code> to browse synthetic workflows offline in read-only mode.</p>
-    <p>Tested live against Argo Workflows v4.1.2.</p>
-    <div class="ways" style="text-align:left">
-      <div class="card way">
-        <h3>Homebrew</h3>
-        <pre><span class="ps">$</span> brew install ficaa1/tap/micko</pre>
-      </div>
-      <div class="card way">
-        <h3>mise</h3>
-        <pre><span class="ps">$</span> mise use -g github:ficaa1/micko</pre>
-      </div>
-      <div class="card way">
-        <h3>Nix</h3>
-        <pre><span class="ps">$</span> nix profile install github:ficaa1/micko/stable</pre>
-        <p>The stable branch follows verified releases and supports Linux x86_64, Linux ARM64 and macOS ARM64.</p>
-      </div>
-      <div class="card way">
-        <h3>Go</h3>
-        <pre><span class="ps">$</span> go install github.com/ficaa1/micko/cmd/micko@latest</pre>
-        <p>Needs Go 1.25 or later.</p>
-      </div>
-      <div class="card way">
-        <h3>Release binary</h3>
-        <pre><span class="ps">$</span> gh release download --repo ficaa1/micko</pre>
-        <p>Download a binary directly from <a href="https://github.com/ficaa1/micko/releases">the releases page</a>.</p>
-      </div>
+  <section id="micko" class="wrap bird-story">
+    <div>
+      <h2>Mićko</h2>
+      <p>micko is named after my bird Mićko, diminutive for Milan, and he lives in the app too. He's off by default. <code>--mascot</code> perches him on top of the pane, where he blinks, dozes and looks around. <code>--mascot=floor</code> sits him in the corner, where now and then he hops over to kiss himself in his mirror. He's already a big narcissist as it is, this might push him over the top :)</p>
+    </div>
+    <figure>
+      <div class="roost" role="img" aria-label="Mićko drawn in text characters, standing on top of the workflow list in micko"></div>
+      <figcaption><code>micko --mascot</code></figcaption>
+    </figure>
+    <figure>
+      <img src="img/micko-monitor.jpg" alt="Mićko, a red rosella with blue wings, standing on top of a monitor and leaning his head over its edge" loading="lazy" width="675" height="900">
+      <figcaption>his usual spot</figcaption>
+    </figure>
+    <figure class="reel">
+      <video controls muted playsinline preload="none" width="1920" height="1080" poster="media/micko-3d.jpg" aria-label="Animation: Mićko in 3D lands on the red cursor, looks around, kisses his reflection in it and sits on the finished micko logo">
+        <source src="media/micko-3d-av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
+        <source src="media/micko-3d-h264.mp4" type="video/mp4">
+      </video>
+      <figcaption>Mićko in 3D <button type="button" hidden>Pause</button></figcaption>
+    </figure>
+  </section>
+
+  <section id="install" class="wrap install">
+    <div>
+      <h2>Install</h2>
+      <p><a href="guide/install/">Installation guide</a></p>
+    </div>
+    <ul class="ways">
+      <li><h3>Homebrew</h3><code>brew install ficaa1/tap/micko</code></li>
+      <li><h3>mise</h3><code>mise use -g github:ficaa1/micko</code></li>
+      <li><h3>Nix</h3><code>nix profile install github:ficaa1/micko/stable</code><small>Needs flakes. Linux and Apple silicon Macs.</small></li>
+      <li><h3>Go 1.25+</h3><code>go install github.com/<wbr>ficaa1/<wbr>micko/<wbr>cmd/<wbr>micko@latest</code></li>
+      <li><h3>Binary</h3><a href="https://github.com/ficaa1/micko/releases">Download for macOS, Linux or Windows</a></li>
+    </ul>
+    <div class="first">
+      <div><h3>Connect to a cluster</h3><p>Run <code>micko</code> and pick a kube context. Setup finds the Argo Server and starts a port-forward, so you need <code>kubectl</code>. <a href="guide/connect/">Connection guide</a></p></div>
+      <div><h3>Log in</h3><p>micko supports Argo tokens, Kubernetes credentials and browser SSO. Server auth mode needs no login.</p></div>
+      <div><h3>Demo</h3><p><code>micko --demo</code> runs offline with synthetic workflows. On a real cluster, <code>--read-only</code> disables actions.</p></div>
     </div>
   </section>
 </main>
 
-<div class="ticker" aria-hidden="true"><div>Workflow list · Timeline · Explain · Nodes · Logs · Events · Command palette · Query filters · Bulk actions · Cron workflows · Templates · Archive · All namespaces · Profiles · port-forward · 13 skins · Mićko · Workflow list · Timeline · Explain · Nodes · Logs · Events · Command palette · Query filters · Bulk actions · Cron workflows · Templates · Archive · All namespaces · Profiles · port-forward · 13 skins · Mićko · </div></div>
-
-<footer>
-  <div class="wrap">
-    <span class="brand grad">micko</span>
-    <nav>
-      <a href="https://github.com/ficaa1/micko/blob/main/docs/usage.md">usage guide</a>
-      <a href="https://github.com/ficaa1/micko/blob/main/docs/keybindings.md">keybindings</a>
-      <a href="https://github.com/ficaa1/micko/blob/main/CHANGELOG.md">changelog</a>
-      <a href="https://github.com/ficaa1/micko">source</a>
-    </nav>
-    <p>GPL-3.0 · © 2026 Filip Biljic</p>
-  </div>
+<footer class="wrap">
+  <nav aria-label="Project">
+    <a href="guide/">User guide</a>
+    <a href="docs/">Docs</a>
+    <a href="https://github.com/ficaa1/micko/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/ficaa1/micko">Source</a>
+  </nav>
+  <p>Tested against Argo Workflows v4.1.2 · GPL-3.0 · © 2026 Filip Biljic</p>
 </footer>
 
-<script src="screens.js"></script>
-<script src="site.js"></script>
+<p class="sr" role="status"></p>
+
+<dialog class="film" aria-label="60 second tour">
+  <video controls playsinline preload="none" data-poster="media/poster.jpg" aria-label="Trace a failed Argo workflow to its pod log in micko, 60 seconds">
+    <source src="media/tour-av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
+    <source src="media/tour-h264.mp4" type="video/mp4">
+  </video>
+  <form method="dialog"><button class="link">Close</button></form>
+</dialog>
+
+<script src="screens.js" defer></script>
+<script src="term.js" defer></script>
+<script src="copy.js" defer></script>
+<script src="site.js" defer></script>
+<script src="bird.js" defer></script>
 </body>
 </html>

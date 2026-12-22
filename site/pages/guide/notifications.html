@@ -1,0 +1,36 @@
+<!--
+title: Notifications
+description: Get notified when a workflow changes phase or needs approval.
+-->
+<p class="lead">While micko is open, it can notify you when a workflow finishes, fails or needs approval.</p>
+
+<h2 id="watch">Watch a workflow</h2>
+<p>Press <kbd>W</kbd> in the workflow list. A <code>◉</code> marks the workflow, and you get a notification each time its phase changes or when it’s deleted. Mark several with <kbd>space</kbd> first to watch them all. To stop watching one, select it and press <kbd>W</kbd> again.</p>
+<p>Watches last until you quit or switch profiles. You can change namespace and keep them.</p>
+
+<h2 id="approvals">Get notified about approvals</h2>
+<p>To get a notification when any workflow in the list becomes suspended, turn on <code>suspended</code>:</p>
+<pre>notifications:
+  suspended: true</pre>
+<p>You can also change this in micko. Press <kbd>P</kbd>, then <kbd>g</kbd> for global settings.</p>
+
+<h2 id="how">Choose how you’re notified</h2>
+<table>
+  <thead><tr><th>Setting</th><th>What you get</th></tr></thead>
+  <tbody>
+    <tr><td><code>desktop</code></td><td>A Notification Center banner, on macOS</td></tr>
+    <tr><td><code>sound</code></td><td>A system sound, on macOS</td></tr>
+    <tr><td><code>bell</code></td><td>The terminal bell. Many terminals flash or mark the tab</td></tr>
+    <tr><td><code>terminal</code></td><td>A notification from your terminal, if it supports OSC 9</td></tr>
+  </tbody>
+</table>
+<p>macOS starts with <code>desktop</code> and <code>bell</code>, other systems with <code>bell</code>. List the ones you want under <code>via</code>:</p>
+<pre>notifications:
+  via: [terminal, sound]
+  sound: Glass</pre>
+
+<h2 id="macos">Open micko from a banner</h2>
+<p>On macOS, install <code>terminal-notifier</code> so that clicking a banner brings your terminal forward:</p>
+<pre>brew install terminal-notifier</pre>
+<p>macOS asks once whether micko may send notifications. If a click opens the wrong app, set <code>activate</code> to your terminal’s bundle identifier. This prints it for Alacritty:</p>
+<pre>osascript -e 'id of app "Alacritty"'</pre>

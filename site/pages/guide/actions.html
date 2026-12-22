@@ -1,0 +1,48 @@
+<!--
+title: Run actions
+description: Resume, retry, stop and delete workflows, one at a time or many together.
+-->
+<p class="lead">Press <kbd>a</kbd> on a workflow to see what you can do with it. Nothing is sent until you confirm.</p>
+
+<h2 id="choose">Choose an action</h2>
+<table>
+  <thead><tr><th>Action</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Resume</td><td>Continues a suspended workflow, for example one waiting at an approval gate</td></tr>
+    <tr><td>Suspend</td><td>Pauses a running workflow. Pods that are already running finish</td></tr>
+    <tr><td>Retry</td><td>Reruns the failed steps of a failed workflow</td></tr>
+    <tr><td>Resubmit</td><td>Starts a new workflow from a finished one</td></tr>
+    <tr><td>Stop</td><td>Ends a running workflow and still runs its exit handlers</td></tr>
+    <tr><td>Terminate</td><td>Ends a running workflow without its exit handlers</td></tr>
+    <tr><td>Delete</td><td>Removes the workflow from the cluster</td></tr>
+  </tbody>
+</table>
+<p>What you’re allowed to do depends on your permissions in Argo, the same as in the Argo UI.</p>
+
+<h2 id="parameters">Resubmit with other parameters</h2>
+<p>Open the workflow first, then press <kbd>a</kbd> and choose resubmit. Select a parameter, press <kbd>e</kbd> to edit it and <kbd>enter</kbd> to keep the change. Parameters you don’t edit keep their values. micko opens the new workflow once it’s created.</p>
+
+<h2 id="many">Act on many workflows</h2>
+<p>Mark workflows with <kbd>space</kbd>, then press <kbd>a</kbd>. The menu shows how many of them each action applies to. Here, retry applies to all three.</p>
+<figure>
+  <div class="shot" data-screen="marks" data-crop="marks_s 2,2,10" role="img" aria-label="Workflow list with three failed workflows marked"></div>
+</figure>
+<p>Marks stay when you change the filter, so you can collect workflows from several searches. micko sends the requests one after another. <kbd>esc</kbd> stops after the one in progress.</p>
+
+<h2 id="result">Read the result</h2>
+<table>
+  <thead><tr><th>Result</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>CONFIRMED</code></td><td>The workflow reached the state you asked for</td></tr>
+    <tr><td><code>ACCEPTED</code></td><td>Argo accepted the request, but micko couldn’t confirm the final state</td></tr>
+    <tr><td><code>REFUSED</code></td><td>Nothing was sent, usually because the workflow changed in the meantime</td></tr>
+    <tr><td><code>UNKNOWN</code></td><td>The request may have gone through. Look at the workflow before you try again</td></tr>
+  </tbody>
+</table>
+<p>micko sends each action once and never repeats it by itself.</p>
+
+<h2 id="history">Action history</h2>
+<p>micko writes every action to <code>~/.local/state/micko/actions.jsonl</code>, with the time, server, workflow and result. Parameter values are left out. Set <code>journal: false</code> in the configuration to turn it off.</p>
+
+<h2 id="read-only">Turn actions off</h2>
+<p>Start micko with <code>--read-only</code> to look around a cluster without being able to change it. The header shows <code>READ ONLY</code>.</p>

@@ -1,0 +1,129 @@
+<!--
+title: Keybindings
+description: Keyboard shortcuts and command palette commands.
+-->
+<p class="lead">Press <kbd>?</kbd> in micko to see every key, grouped by screen. Keys are case-sensitive, so <kbd>T</kbd> is shift and t.</p>
+
+<h2 id="general">General</h2>
+<dl class="keylist">
+  <div><dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Move down or up. The arrow keys work too</dd></div>
+  <div><dt><kbd>gg</kbd> <kbd>G</kbd></dt><dd>First or last row</dd></div>
+  <div><dt><kbd>enter</kbd></dt><dd>Open</dd></div>
+  <div><dt><kbd>esc</kbd></dt><dd>Go back</dd></div>
+  <div><dt><kbd>:</kbd></dt><dd>Command palette</dd></div>
+  <div><dt><kbd>?</kbd></dt><dd>Show all keys</dd></div>
+  <div><dt><kbd>F</kbd></dt><dd>Full screen, without borders</dd></div>
+  <div><dt><kbd>P</kbd></dt><dd>Switch profile</dd></div>
+  <div><dt><kbd>ctrl+l</kbd></dt><dd>Log in with SSO</dd></div>
+  <div><dt><kbd>q</kbd></dt><dd>Quit</dd></div>
+</dl>
+
+<h2 id="workflow-list">Workflow list</h2>
+<dl class="keylist">
+  <div><dt><kbd>/</kbd></dt><dd>Filter</dd></div>
+  <div><dt><kbd>s</kbd></dt><dd>Sort</dd></div>
+  <div><dt><kbd>p</kbd></dt><dd>Cycle through phases</dd></div>
+  <div><dt><kbd>w</kbd></dt><dd>Show more columns</dd></div>
+  <div><dt><kbd>n</kbd></dt><dd>Choose a namespace</dd></div>
+  <div><dt><kbd>0</kbd></dt><dd>All namespaces</dd></div>
+  <div><dt><kbd>T</kbd></dt><dd>Timeline</dd></div>
+  <div><dt><kbd>X</kbd></dt><dd>Failure report</dd></div>
+  <div><dt><kbd>E</kbd></dt><dd>Events</dd></div>
+  <div><dt><kbd>l</kbd></dt><dd>Logs of all pods</dd></div>
+  <div><dt><kbd>a</kbd></dt><dd>Actions</dd></div>
+  <div><dt><kbd>space</kbd></dt><dd>Mark a run</dd></div>
+  <div><dt><kbd>W</kbd></dt><dd>Watch a run, or stop watching it</dd></div>
+  <div><dt><kbd>r</kbd></dt><dd>Refresh</dd></div>
+</dl>
+
+<h2 id="inside-a-workflow">Inside a workflow</h2>
+<dl class="keylist">
+  <div><dt><kbd>tab</kbd></dt><dd>Next section. <kbd>shift+tab</kbd> goes back</dd></div>
+  <div><dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Jump to a section by number</dd></div>
+  <div><dt><kbd>T</kbd> <kbd>X</kbd> <kbd>E</kbd></dt><dd>Jump to the timeline, failure report or events</dd></div>
+  <div><dt><kbd>a</kbd></dt><dd>Actions</dd></div>
+  <div><dt><kbd>v</kbd></dt><dd>Show or hide parameter and output values</dd></div>
+  <div><dt><kbd>o</kbd></dt><dd>Open in the Argo UI. The profile needs a <code>webURL</code></dd></div>
+  <div><dt><kbd>y</kbd></dt><dd>Copy</dd></div>
+</dl>
+
+<h2 id="workflow-tree-and-timeline">Workflow tree and timeline</h2>
+<dl class="keylist">
+  <div><dt><kbd>enter</kbd></dt><dd>Open the pod’s log</dd></div>
+  <div><dt><kbd>space</kbd></dt><dd>Fold or unfold</dd></div>
+  <div><dt><kbd>i</kbd></dt><dd>Node details, including inputs, outputs and exit code</dd></div>
+  <div><dt><kbd>/</kbd></dt><dd>Find a node. <kbd>n</kbd> and <kbd>N</kbd> step through matches</dd></div>
+  <div><dt><kbd>h</kbd></dt><dd>Show or hide skipped nodes</dd></div>
+</dl>
+
+<h2 id="failure-report">Failure report</h2>
+<dl class="keylist">
+  <div><dt><kbd>l</kbd></dt><dd>Open the failing pod’s log</dd></div>
+  <div><dt><kbd>n</kbd> <kbd>N</kbd></dt><dd>Choose a failure when there is more than one</dd></div>
+  <div><dt><kbd>y</kbd></dt><dd>Copy the report</dd></div>
+</dl>
+
+<h2 id="logs">Logs</h2>
+<dl class="keylist">
+  <div><dt><kbd>f</kbd></dt><dd>Follow new lines</dd></div>
+  <div><dt><kbd>space</kbd></dt><dd>Pause scrolling</dd></div>
+  <div><dt><kbd>/</kbd></dt><dd>Search. <kbd>n</kbd> and <kbd>N</kbd> step through matches</dd></div>
+  <div><dt><kbd>&amp;</kbd></dt><dd>Show only matching lines</dd></div>
+  <div><dt><kbd>w</kbd></dt><dd>Wrap long lines</dd></div>
+  <div><dt><kbd>c</kbd></dt><dd>Choose a container</dd></div>
+  <div><dt><kbd>L</kbd></dt><dd>Show or hide step labels</dd></div>
+  <div><dt><kbd>ctrl+t</kbd></dt><dd>Show or hide server timestamps</dd></div>
+  <div><dt><kbd>|</kbd></dt><dd>Pipe the lines to a command</dd></div>
+</dl>
+
+<h2 id="events">Events</h2>
+<dl class="keylist">
+  <div><dt><kbd>s</kbd></dt><dd>Put warnings first</dd></div>
+  <div><dt><kbd>/</kbd></dt><dd>Filter</dd></div>
+  <div><dt><kbd>y</kbd></dt><dd>Copy the table</dd></div>
+  <div><dt><kbd>r</kbd></dt><dd>Restart the stream</dd></div>
+</dl>
+
+<h2 id="actions">Actions</h2>
+<p>Press <kbd>a</kbd> and choose an action, either from the menu or with one of these keys. micko then asks you to confirm with <kbd>enter</kbd> or cancel with <kbd>esc</kbd>.</p>
+<dl class="keylist">
+  <div><dt><kbd>r</kbd></dt><dd>Resume</dd></div>
+  <div><dt><kbd>z</kbd></dt><dd>Suspend</dd></div>
+  <div><dt><kbd>R</kbd></dt><dd>Retry</dd></div>
+  <div><dt><kbd>b</kbd></dt><dd>Resubmit</dd></div>
+  <div><dt><kbd>s</kbd></dt><dd>Stop, and run exit handlers</dd></div>
+  <div><dt><kbd>t</kbd></dt><dd>Terminate without running exit handlers</dd></div>
+  <div><dt><kbd>d</kbd></dt><dd>Delete</dd></div>
+</dl>
+
+<h2 id="schedules-and-templates">Schedules and templates</h2>
+<dl class="keylist">
+  <div><dt><kbd>enter</kbd></dt><dd>List the workflows it started</dd></div>
+  <div><dt><kbd>i</kbd></dt><dd>Details and parameters. For a schedule, also its next five runs</dd></div>
+  <div><dt><kbd>a</kbd></dt><dd>Submit a template, run a schedule now, or suspend or resume it</dd></div>
+  <div><dt><kbd>F</kbd></dt><dd>Show the manifest</dd></div>
+</dl>
+
+<h2 id="profiles">Profile picker</h2>
+<dl class="keylist">
+  <div><dt><kbd>e</kbd></dt><dd>Edit or rename</dd></div>
+  <div><dt><kbd>d</kbd></dt><dd>Set or clear the startup default</dd></div>
+  <div><dt><kbd>x</kbd></dt><dd>Delete</dd></div>
+  <div><dt><kbd>g</kbd></dt><dd>Global settings</dd></div>
+</dl>
+
+<h2 id="palette">Command palette</h2>
+<p>Press <kbd>:</kbd> and type a command. <kbd>tab</kbd> completes it.</p>
+<dl class="keylist">
+  <div><dt><code>:wf</code></dt><dd>Workflows</dd></div>
+  <div><dt><code>:cron</code></dt><dd>CronWorkflows, with their next run</dd></div>
+  <div><dt><code>:tmpl</code></dt><dd>WorkflowTemplates</dd></div>
+  <div><dt><code>:cwftmpl</code></dt><dd>ClusterWorkflowTemplates</dd></div>
+  <div><dt><code>:aw</code></dt><dd>Archived workflows</dd></div>
+  <div><dt><code>:all</code></dt><dd>Turn the all-namespaces list on or off</dd></div>
+  <div><dt><code>:ns NAME</code></dt><dd>Switch namespace</dd></div>
+  <div><dt><code>:profile NAME</code></dt><dd>Switch profile</dd></div>
+  <div><dt><code>:settings</code></dt><dd>Global settings</dd></div>
+  <div><dt><code>:login</code></dt><dd>Log in with SSO</dd></div>
+  <div><dt><code>:mascot</code></dt><dd>Move Mićko between the top, the floor and off</dd></div>
+</dl>

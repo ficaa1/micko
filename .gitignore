@@ -22,3 +22,7 @@ coverage.*
 # Output of make web
 /site/demo/micko.wasm.gz
 /site/demo/wasm_exec.js
+
+# Output of site/pages.mjs
+/site/guide/
+/site/docs/

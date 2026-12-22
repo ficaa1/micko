@@ -1,0 +1,50 @@
+<!--
+title: Command line
+description: Flags, the login command and environment variables.
+-->
+<p class="lead">You can run <code>micko</code> without flags. A flag overrides the configuration for that session.</p>
+
+<h2 id="connection">Connection flags</h2>
+<table>
+  <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>--profile NAME</code></td><td>Connects to this profile instead of the default one</td></tr>
+    <tr><td><code>--namespace NAME</code></td><td>Opens this namespace</td></tr>
+    <tr><td><code>--server URL</code></td><td>Overrides the server’s address. With a port-forward, only <code>http</code> or <code>https</code> and the path are used</td></tr>
+    <tr><td><code>--auth-mode MODE</code></td><td><code>server</code>, <code>token</code>, <code>kube</code> or <code>sso</code></td></tr>
+    <tr><td><code>--token-file PATH</code></td><td>Reads the token from this file. You can’t combine it with a profile’s <code>tokenEnv</code></td></tr>
+    <tr><td><code>--ca-file PATH</code></td><td>Verifies the server with this CA</td></tr>
+    <tr><td><code>--insecure-skip-tls-verify</code></td><td>Doesn’t verify the server’s certificate</td></tr>
+    <tr><td><code>--config PATH</code></td><td>Uses another config file</td></tr>
+  </tbody>
+</table>
+
+<h2 id="session">Session flags</h2>
+<table>
+  <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>--demo</code></td><td>Runs offline with synthetic workflows</td></tr>
+    <tr><td><code>--read-only</code></td><td>Turns off all actions</td></tr>
+    <tr><td><code>--redact-values</code></td><td>Hides parameter and output values until you press <kbd>v</kbd></td></tr>
+    <tr><td><code>--refresh-interval 10s</code></td><td>Sets how often lists refresh</td></tr>
+    <tr><td><code>--skin NAME</code></td><td>Uses this <a href="../configuration/#skins">skin</a></td></tr>
+    <tr><td><code>--mascot</code></td><td>Puts Mićko on top of the pane. <code>--mascot=floor</code> puts him in the corner</td></tr>
+    <tr><td><code>--debug</code></td><td>Writes connection details to stderr, without tokens</td></tr>
+    <tr><td><code>--version</code></td><td>Prints the version</td></tr>
+  </tbody>
+</table>
+
+<h2 id="login">micko login</h2>
+<pre>micko login prod</pre>
+<p>Signs in to a profile with SSO. Without a name, it uses <code>currentProfile</code>. Add <code>--no-browser</code> to print the address instead of opening it, for example over SSH.</p>
+
+<h2 id="environment">Environment variables</h2>
+<table>
+  <thead><tr><th>Variable</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>NO_COLOR</code></td><td>Turns off colours</td></tr>
+    <tr><td><code>MICKO_NO_CLIPBOARD=1</code></td><td>Stops micko from reading the clipboard during SSO login</td></tr>
+    <tr><td><code>KUBECONFIG</code></td><td>Your kubeconfig, as in <code>kubectl</code></td></tr>
+  </tbody>
+</table>
+<p>micko also respects <code>XDG_CONFIG_HOME</code>, <code>XDG_CACHE_HOME</code> and <code>XDG_STATE_HOME</code>.</p>

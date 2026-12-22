@@ -1,0 +1,50 @@
+<!--
+title: Diagnose a failed workflow
+description: Trace a failed run in the demo from the workflow list to the log line that explains it.
+-->
+<p class="lead">This guide follows <code>demo-nightly-report</code>, a failed workflow that ships with the demo. Run <code>micko --demo</code> to follow along, or use the <a href="../../demo/">browser demo</a>.</p>
+
+<h2 id="find">Find the run</h2>
+<p>Press <kbd>/</kbd> and type <code>phase=failed nightly</code>. The list updates as you type, and <kbd>enter</kbd> keeps the filter.</p>
+<figure>
+  <div class="shot" data-screen="filter" data-crop="filter_s 2,2,5" role="img" aria-label="The workflow list filtered to demo-nightly-report, which failed 2 hours ago after 4 minutes"></div>
+</figure>
+<p>You can also filter by age, run time, label or parameter. <a href="../../docs/filters/">Filter queries</a> lists every field. If the workflow might be in another namespace, press <kbd>0</kbd> to list them all.</p>
+
+<h2 id="report">Read the failure report</h2>
+<p>Press <kbd>X</kbd> to see which node failed first and why.</p>
+<figure>
+  <div class="shot" data-screen="explain" data-crop="explain 2,4,5 40,15,20" role="img" aria-label="Failure report: transform failed all 3 attempts with exit code 1. The log excerpt says column revenue_eur has 312 nulls"></div>
+</figure>
+<p>Here <code>transform</code> failed three times with exit code 1. The log excerpt has the cause: the column <code>revenue_eur</code> has 312 nulls where the schema allows none. All three attempts failed the same way, so another retry won’t fix it.</p>
+<ul>
+  <li><kbd>l</kbd> opens the full log of the failing pod. If more than one node failed, choose which with <kbd>n</kbd> and <kbd>N</kbd>.</li>
+  <li><kbd>y</kbd> copies the report as plain text, for a ticket or an incident channel. It can include parameter values and log lines, so read it before you share it.</li>
+</ul>
+
+<h2 id="timeline">Check the timeline</h2>
+<p>Press <kbd>T</kbd> to see when each step ran and how long it waited.</p>
+<figure>
+  <div class="shot" data-screen="timeline" role="img" aria-label="Timeline: extract succeeded, transform failed three times, load never ran, and the exit handler succeeded"></div>
+</figure>
+<p>Each bar is a pod or an approval gate. The shading in front of a bar is time the node spent waiting after its dependencies finished, such as the back-off between retries or a queue for a free slot. The <code>◆</code> marks the critical path, the chain of nodes that finished last.</p>
+<p>In this run, the three attempts and the waits between them took about two and a half of the four minutes. <code>load</code> never started.</p>
+
+<h2 id="logs">Read the logs</h2>
+<p>From the timeline or the workflow tree, press <kbd>enter</kbd> on a pod to open its log. From the workflow list, <kbd>l</kbd> opens the logs of every pod together, with each line labelled by step.</p>
+<figure>
+  <div class="shot" data-screen="logs" data-crop="logs 2,4,16" role="img" aria-label="Logs of all pods in demo-nightly-report, each line labelled with its step"></div>
+</figure>
+<p>Press <kbd>/</kbd>, type a search and press <kbd>enter</kbd>. <kbd>&amp;</kbd> then hides the lines that don’t match. In a terminal, <kbd>|</kbd> also sends the lines to another program, such as <code>lnav</code>.</p>
+
+<h2 id="events">When there is no log</h2>
+<p>If a pod never started, press <kbd>E</kbd> to check its Kubernetes events for image pull errors and scheduling problems. Press <kbd>s</kbd> to put warnings first.</p>
+<p>Kubernetes keeps events for about an hour by default, so look soon after the failure.</p>
+
+<h2 id="retry">Retry or resubmit</h2>
+<p>Once you’ve fixed the cause, press <kbd>a</kbd> and choose one of these. The demo is read-only, so you need a real cluster for this step.</p>
+<ul>
+  <li><b>Retry</b> continues the same workflow and reruns only what failed. Use it when the problem was outside the workflow, such as bad input data.</li>
+  <li><b>Resubmit</b> starts a new workflow from the same definition. Use it when you need different parameters. Open the workflow first, and you can edit them before you confirm.</li>
+</ul>
+<p>micko asks you to confirm, checks that the action still applies, and sends the request once. If the result says <code>UNKNOWN</code>, the request may have gone through. Look at the workflow before you try again.</p>

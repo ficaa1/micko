@@ -1,0 +1,50 @@
+<!--
+title: Filter queries
+description: Filter workflows by name, phase, duration, labels and parameters.
+-->
+<p class="lead">Press <kbd>/</kbd> on the workflow list and type a query. Terms separated by spaces must all match. <kbd>tab</kbd> completes fields and values, and <kbd>↑</kbd> <kbd>↓</kbd> step through your last 50 filters.</p>
+
+<h2 id="names">Match names</h2>
+<table>
+  <thead><tr><th>Query</th><th>Matches names that</th></tr></thead>
+  <tbody>
+    <tr><td><code>etl report</code></td><td>contain both <code>etl</code> and <code>report</code></td></tr>
+    <tr><td><code>etl|report</code></td><td>contain either</td></tr>
+    <tr><td><code>!etl</code></td><td>don’t contain <code>etl</code></td></tr>
+    <tr><td><code>~ddp</code></td><td>contain <code>d</code>, <code>d</code> and <code>p</code> in that order</td></tr>
+    <tr><td><code>/^demo-.*-\d+$/</code></td><td>match a regular expression, ignoring case</td></tr>
+  </tbody>
+</table>
+<p>To exclude two names, write <code>!a !b</code>. In <code>!a|b</code>, the <code>!</code> only covers <code>a</code>, so it matches names without <code>a</code> or with <code>b</code>. When you list all namespaces, names include the namespace, as in <code>batch/etl-hourly</code>.</p>
+
+<h2 id="fields">Match fields</h2>
+<table>
+  <thead><tr><th>Query</th><th>Matches workflows</th></tr></thead>
+  <tbody>
+    <tr><td><code>phase=failed</code></td><td>in that phase. <code>running</code> includes suspended workflows</td></tr>
+    <tr><td><code>phase!=succeeded</code></td><td>in any other phase</td></tr>
+    <tr><td><code>age&lt;2h</code></td><td>started less than two hours ago</td></tr>
+    <tr><td><code>dur&gt;10m</code></td><td>that ran for more than ten minutes. Running workflows count up to now</td></tr>
+    <tr><td><code>label:team=data</code></td><td>with that label value</td></tr>
+    <tr><td><code>label:team</code></td><td>that have the label</td></tr>
+    <tr><td><code>label:!team</code></td><td>that don’t have the label</td></tr>
+    <tr><td><code>param:env=prod</code></td><td>whose parameter <code>env</code> contains <code>prod</code></td></tr>
+    <tr><td><code>param:env</code></td><td>that have the parameter</td></tr>
+    <tr><td><code>param:env~prd</code></td><td>whose parameter has those letters in order</td></tr>
+    <tr><td><code>param:~prd</code></td><td>where any parameter has those letters in order</td></tr>
+    <tr><td><code>tmpl=nightly</code></td><td>started from that template</td></tr>
+    <tr><td><code>cron=etl-hourly</code></td><td>started by that CronWorkflow</td></tr>
+  </tbody>
+</table>
+<p>Write durations with <code>s</code>, <code>m</code>, <code>h</code> and <code>d</code>. You can combine them, as in <code>1d12h</code>.</p>
+
+<h2 id="examples">Examples</h2>
+<pre>phase=failed age&lt;1d label:team=data</pre>
+<p>Failed workflows with the label <code>team=data</code> that started in the last day.</p>
+<pre>phase=running dur&gt;2h !backfill</pre>
+<p>Workflows running for more than two hours, except ones with <code>backfill</code> in the name.</p>
+<pre>cron=etl-hourly phase!=succeeded</pre>
+<p>Runs of <code>etl-hourly</code> in any phase except succeeded, including ones still running.</p>
+
+<h2 id="notes">Limits</h2>
+<p>micko filters the workflows it has already loaded, so a query never asks the server for more. If a term has a mistake, the toolbar shows the error and the previous filter stays on.</p>

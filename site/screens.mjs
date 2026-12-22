@@ -1,8 +1,8 @@
 // Builds site/screens.js from site/screens/*.ans (tmux capture-pane -e):
 //   window.SKINS[name]   = { bg, text, ... } from internal/ui/shared/skins.go
-//   window.SCREENS[name] = { skin, rows: [[ [text, fg, bg, flags], ... ], ...] }
+//   window.SCREENS[name] = { skin, cols, rows: [[ [text, fg, bg, flags], ... ], ...] }
 //   window.SEQS[name]    = [[seconds, frameName], ...] for an animation
-// A screen's skin is in its name (skin_X), else monokai.
+// A screen's skin is in its name (skin_X), else micko-dark.
 // flags: 1 bold, 2 faint, 4 italic, 8 underline. fg/bg null = the skin's default.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,16 +27,16 @@ function xterm256(n) {
   const v = 8 + (n - 232) * 10; return hex(v, v, v);
 }
 
-const COLS = 124;
-
 function parse(src) {
   let fg = null, bg = null, fl = 0;
   const rows = [];
-  for (let line of src.replace(/\n$/, '').split('\n')) {
+  const lines = src.replace(/\n$/, '').split('\n');
+  const width = (line) => [...line.replace(/\x1b\[[0-9;]*m/g, '').replace(/\t/g, '')].length;
+  const cols = Math.max(...lines.map(width));
+  for (let line of lines) {
     // tmux writes some runs of blank cells as tabs; pad them back to the pane width.
     if (line.includes('\t')) {
-      const missing = COLS - [...line.replace(/\x1b\[[0-9;]*m/g, '').replace(/\t/g, '')].length;
-      line = line.replace('\t', ' '.repeat(Math.max(missing, 0))).replace(/\t/g, '');
+      line = line.replace('\t', ' '.repeat(cols - width(line))).replace(/\t/g, '');
     }
     const runs = [];
     let buf = '';
@@ -72,7 +72,7 @@ function parse(src) {
     flush();
     rows.push(runs);
   }
-  return rows;
+  return { cols, rows };
 }
 
 const dir = path.join(here, 'screens');
@@ -83,7 +83,7 @@ for (const f of fs.readdirSync(dir).sort()) {
     seqs[f.slice(0, -4)] = fs.readFileSync(full, 'utf8').trim().split('\n').map((l) => { const [t, fr] = l.split(' '); return [+t, fr]; });
   } else if (f.endsWith('.ans')) {
     const name = f.slice(0, -4);
-    screens[name] = { skin: (name.match(/^skin_(.+)$/) || [])[1] || 'monokai', rows: parse(fs.readFileSync(full, 'utf8')) };
+    screens[name] = { skin: (name.match(/^skin_(.+)$/) || [])[1] || 'micko-dark', ...parse(fs.readFileSync(full, 'utf8')) };
   }
 }
 const used = {};

@@ -1,32 +1,24 @@
-[38;2;248;248;242m[48;2;62;61;50m [1m[38;2;253;151;31mmicko 0.9.0 @ 6e12f66[0m[38;2;248;248;242m[48;2;62;61;50m   [38;2;117;113;94mserver: [38;2;248;248;242msynthetic demo   [38;2;117;113;94mns: [38;2;248;248;242mdemo[39m                                                      [1m[38;2;39;40;34m[48;2;166;226;46m READ ONLY [0m[39m[48;2;62;61;50m
-[38;2;73;72;62m[49m╭─[39m [1m[38;2;253;151;31mLogs demo-nightly-report[0m[39m[49m [38;2;73;72;62m───────────────────────────────────────────────────────────────────[39m [38;2;117;113;94mstream ended (29 records)[39m [38;2;73;72;62m─╮
-│[39m Scope: workflow-wide · container: main · [ENDED]                                                                         [38;2;73;72;62m│
-│[39m [38;2;117;113;94mretained: 29/10000 lines (0 evicted)[39m                                                                                     [38;2;73;72;62m│
-│[39m [38;2;166;226;46mextract[39m          2026-11-11T21:39:40Z extract finished                                                                   [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:26Z reading raw-extract (184022 rows)                                                  [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:29Z applying 14 transforms                                                             [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:32Z [1m[38;2;249;38;114mERROR[0m[39m[49m column 'revenue_eur' has 312 nulls; schema requires non-null                 [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:35Z Traceback (most recent call last):                                                 [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:38Z   File "/app/transform.py", line 88, in <module>                                   [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:41Z SchemaViolation: revenue_eur: expected non-null                                    [38;2;73;72;62m│
-│[39m [1m[38;2;253;151;31mtransform(0)[0m[39m[49m     2026-11-11T21:40:44Z exit status 1                                                                      [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:18Z reading raw-extract (184022 rows)                                                  [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:21Z applying 14 transforms                                                             [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:24Z [1m[38;2;249;38;114mERROR[0m[39m[49m column 'revenue_eur' has 312 nulls; schema requires non-null                 [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:27Z Traceback (most recent call last):                                                 [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:30Z   File "/app/transform.py", line 88, in <module>                                   [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:33Z SchemaViolation: revenue_eur: expected non-null                                    [38;2;73;72;62m│
-│[39m [38;2;174;129;255mtransform(1)[39m     2026-11-11T21:41:36Z exit status 1                                                                      [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:10Z reading raw-extract (184022 rows)                                                  [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:13Z applying 14 transforms                                                             [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:16Z [1m[38;2;249;38;114mERROR[0m[39m[49m column 'revenue_eur' has 312 nulls; schema requires non-null                 [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:19Z Traceback (most recent call last):                                                 [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:22Z   File "/app/transform.py", line 88, in <module>                                   [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:25Z SchemaViolation: revenue_eur: expected non-null                                    [38;2;73;72;62m│
-│[39m [38;2;102;217;239mtransform(2)[39m     2026-11-11T21:42:28Z exit status 1                                                                      [38;2;73;72;62m│
-│[39m [38;2;174;129;255monExit[39m           2026-11-11T21:43:01Z starting notify                                                                    [38;2;73;72;62m│
-│[39m [38;2;174;129;255monExit[39m           2026-11-11T21:43:04Z config loaded                                                                      [38;2;73;72;62m│
-│[39m [38;2;174;129;255monExit[39m           2026-11-11T21:43:07Z working...                                                                         [38;2;73;72;62m│
-│[39m [38;2;174;129;255monExit[39m           2026-11-11T21:43:10Z notify finished                                                                    [38;2;73;72;62m│
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-[38;2;253;151;31mlogs[38;2;117;113;94m   [1m[38;2;253;151;31mt[0m[38;2;117;113;94m[49m follow[39m  [1m[38;2;253;151;31mspace[0m[38;2;117;113;94m[49m pause[39m  [1m[38;2;253;151;31m/[0m[38;2;117;113;94m[49m search[39m  [1m[38;2;253;151;31mn[0m[38;2;117;113;94m[49m next[39m  [1m[38;2;253;151;31m&[0m[38;2;117;113;94m[49m only matches[39m  [1m[38;2;253;151;31mw[0m[38;2;117;113;94m[49m wrap[39m  [1m[38;2;253;151;31mL[0m[38;2;117;113;94m[49m labels[39m  [1m[38;2;253;151;31mc[0m[38;2;117;113;94m[49m cont…[39m [1m[38;2;253;151;31m:[0m[38;2;117;113;94m[49m command[39m  [1m[38;2;253;151;31m?[0m[38;2;117;113;94m[49m help   ENDED · follow
+[38;2;239;228;207m[48;2;53;44;38m [1mmicko[0m[38;2;239;228;207m[48;2;202;27;29m [1m[48;2;53;44;38m0.9.6 @ d8b168f[0m[38;2;239;228;207m[48;2;53;44;38m   [38;2;176;164;143mserver: [38;2;239;228;207msynthetic demo   [38;2;176;164;143mns: [38;2;239;228;207mdemo[39m                              [1m[38;2;31;26;23m[48;2;179;198;97m READ ONLY
+[0m[38;2;106;92;79m[49m╭─[39m [1m[38;2;242;193;78mLogs demo-nightly-report[0m[39m[49m [38;2;106;92;79m───────────────────────────────────────────[39m [38;2;176;164;143mstream ended (29 records)[39m [38;2;106;92;79m─╮
+│[39m Scope: workflow-wide · container: main · [ENDED]                                                 [38;2;106;92;79m│
+│[39m [38;2;176;164;143mretained: 29/10000 lines (0 evicted)[39m                                                             [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:26Z reading raw-extract (184022 rows)                          [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:29Z applying 14 transforms                                     [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:32Z [1m[38;2;244;96;78mERROR[0m[39m[49m column 'revenue_eur' has 312 nulls; schema requires… [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:35Z Traceback (most recent call last):                         [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:38Z   File "/app/transform.py", line 88, in <module>           [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:41Z SchemaViolation: revenue_eur: expected non-null            [38;2;106;92;79m│
+│[39m [38;2;211;154;196mtransform(1)[39m     2026-12-22T10:41:44Z exit status 1                                              [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:18Z reading raw-extract (184022 rows)                          [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:21Z applying 14 transforms                                     [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:24Z [1m[38;2;244;96;78mERROR[0m[39m[49m column 'revenue_eur' has 312 nulls; schema requires… [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:27Z Traceback (most recent call last):                         [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:30Z   File "/app/transform.py", line 88, in <module>           [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:33Z SchemaViolation: revenue_eur: expected non-null            [38;2;106;92;79m│
+│[39m [38;2;157;173;240mtransform(2)[39m     2026-12-22T10:42:36Z exit status 1                                              [38;2;106;92;79m│
+│[39m [38;2;211;154;196monExit[39m           2026-12-22T10:43:09Z starting notify                                            [38;2;106;92;79m│
+│[39m [38;2;211;154;196monExit[39m           2026-12-22T10:43:12Z config loaded                                              [38;2;106;92;79m│
+│[39m [38;2;211;154;196monExit[39m           2026-12-22T10:43:15Z working...                                                 [38;2;106;92;79m│
+│[39m [38;2;211;154;196monExit[39m           2026-12-22T10:43:18Z notify finished                                            [38;2;106;92;79m│
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+[38;2;242;193;78mlogs[38;2;176;164;143m   [1m[38;2;242;193;78mf[0m[38;2;176;164;143m[49m follow[39m  [1m[38;2;242;193;78mspace[0m[38;2;176;164;143m[49m pause[39m  [1m[38;2;242;193;78m/[0m[38;2;176;164;143m[49m search[39m  [1m[38;2;242;193;78m&[0m[38;2;176;164;143m[49m only matches[39m            [1m[38;2;242;193;78m:[0m[38;2;176;164;143m[49m command[39m  [1m[38;2;242;193;78m?[0m[38;2;176;164;143m[49m help   ENDED · follow

@@ -148,6 +148,10 @@ real Windows terminal; an issue saying how it ran for you is welcome.
 
 ## Documentation
 
+The [user guide](https://www.filipbiljic.com/micko/guide/) and the
+[docs](https://www.filipbiljic.com/micko/docs/) are on micko's site. In this
+repository:
+
 - [Usage guide](docs/usage.md): connecting, authentication, every feature, flags and limits
 - [Keybindings](docs/keybindings.md): every key and palette command
 - [Example config](docs/micko.config.example.yaml): every config key

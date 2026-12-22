@@ -45,7 +45,8 @@ jobs:
       - name: Collect the page
         run: |
           mkdir _site
-          cp -r site/index.html site/style.css site/site.js site/screens.js site/fonts site/img site/media site/demo _site/
+          cp -r site/index.html site/*.css site/*.js site/fonts site/img site/media site/demo _site/
+          node site/pages.mjs _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -1,0 +1,31 @@
+<!--
+title: Troubleshooting
+description: Common problems, known limits, and what to include in a bug report.
+-->
+<p class="lead">If micko can’t connect, start with <a href="../../guide/connect/#problems">connection problems</a> in the guide.</p>
+
+<h2 id="problems">Common problems</h2>
+<table>
+  <thead><tr><th>Problem</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>Copying does nothing</td><td>micko asks your terminal to copy. Allow clipboard access (OSC 52) in the terminal, and in tmux or zellij if you use one</td></tr>
+    <tr><td><kbd>o</kbd> doesn’t open the Argo UI</td><td>Set <code>webURL</code> in the profile</td></tr>
+    <tr><td>The list is slow</td><td>Very large lists load in pages. Look at one namespace instead of all of them</td></tr>
+    <tr><td>A namespace is missing from the picker</td><td>Type its name, or add it to <code>namespaces</code> in the profile</td></tr>
+    <tr><td>A workflow has no events</td><td>They may have expired. If it happens on new runs too, check that you’re allowed to watch events in that namespace</td></tr>
+    <tr><td>An action isn’t offered</td><td>It doesn’t apply to the workflow’s current state, or the header says <code>READ ONLY</code></td></tr>
+    <tr><td>Mićko doesn’t show up</td><td>Make the terminal at least 80 columns and 40 rows</td></tr>
+  </tbody>
+</table>
+
+<h2 id="sensitive">Sensitive values</h2>
+<p>micko shows parameter and output values unless you set <code>redactValues</code>. That setting doesn’t cover logs, so copied text and piped logs can still contain secrets.</p>
+<p>SSO tokens are stored in <code>~/.cache/micko/tokens</code>, readable only by you. micko never logs a token.</p>
+
+<h2 id="compatibility">Compatibility</h2>
+<p>micko is tested live against Argo Workflows v4.1.2 on an Apple silicon Mac, through a port-forward to a server that doesn’t require a login. Other Argo versions are untested.</p>
+
+<h2 id="report">Report a bug</h2>
+<p><a href="https://github.com/ficaa1/micko/issues">Open an issue</a> with the output of <code>micko --version</code>, your Argo version and what you did. For connection problems, include the debug output:</p>
+<pre>micko --debug 2&gt; micko-debug.log</pre>
+<p>micko leaves tokens out of that file, but read it before you share it. For security problems, follow <a href="https://github.com/ficaa1/micko/blob/main/SECURITY.md">SECURITY.md</a> instead of opening an issue.</p>
