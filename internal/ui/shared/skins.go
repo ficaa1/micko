@@ -13,14 +13,15 @@ const (
 	// SkinDefault is the ANSI-16 skin: it names palette indexes, so the
 	// terminal's own colour scheme still applies.
 	SkinDefault = "default"
-	// SkinAuto picks a dark or a light skin from the background colour the
-	// terminal reports. Until the terminal answers, or when it never does,
-	// it looks like the default skin, which suits either background.
+	// SkinAuto picks micko's own dark or light skin from the background
+	// colour the terminal reports. Until the terminal answers, or when it
+	// never does, it looks like the default skin, which suits either
+	// background.
 	SkinAuto = "auto"
 	// autoDark and autoLight are the skins auto chooses between. They are
 	// one family, so switching terminals keeps the same look.
-	autoDark  = "catppuccin-mocha"
-	autoLight = "catppuccin-latte"
+	autoDark  = "micko-dark"
+	autoLight = "micko-light"
 )
 
 // Skin is one named palette.
@@ -33,7 +34,8 @@ type Skin struct {
 }
 
 // palette holds the colours of a truecolor skin, by role. Every value is a
-// published colour of the scheme the skin is named after.
+// published colour of the scheme the skin is named after; micko's own skins
+// use the site's palette, with tints that stay readable on a terminal.
 type palette struct {
 	// bg is the scheme's background. The skin never paints it behind the
 	// whole screen; it is the text colour on badges, where the badge's
@@ -48,6 +50,9 @@ type palette struct {
 	accent, mark string
 	// Phase colours. warning also carries Suspended.
 	running, succeeded, failed, pending, other, warning string
+	// cursor, when set, paints the cell after the program name in the header
+	// band, and the name takes the text colour.
+	cursor string
 }
 
 // palettes are the built-in truecolor skins.
@@ -55,6 +60,23 @@ var palettes = map[string]struct {
 	dark bool
 	p    palette
 }{
+	// The site's palette: paper, ink, red, yellow, blue and olive.
+	"micko-dark": {true, palette{
+		bg: "#1f1a17", surface: "#352c26", selection: "#4a3f36",
+		text: "#efe4cf", muted: "#b0a48f", subtle: "#6a5c4f",
+		accent: "#f2c14e", mark: "#e9a0c8",
+		running: "#9dadf0", succeeded: "#b3c661", failed: "#f4604e",
+		pending: "#c9bfa9", other: "#d39ac4", warning: "#f5a54f",
+		cursor: "#ca1b1d",
+	}},
+	"micko-light": {false, palette{
+		bg: "#fbf8f1", surface: "#e4d5b9", selection: "#dcc9a4",
+		text: "#1f1a17", muted: "#5f5144", subtle: "#a8967b",
+		accent: "#3f5bb8", mark: "#8b3f79",
+		running: "#3f5bb8", succeeded: "#546a1b", failed: "#ca1b1d",
+		pending: "#5b5046", other: "#8b3f79", warning: "#8a5a00",
+		cursor: "#ca1b1d",
+	}},
 	// https://catppuccin.com/palette
 	"catppuccin-mocha": {true, palette{
 		bg: "#1e1e2e", surface: "#313244", selection: "#45475a",
@@ -225,6 +247,11 @@ func (p palette) theme(name string) Theme {
 		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(p.bg)).Background(lipgloss.Color(hex))
 	}
 	muted := fg(p.muted)
+	band := fg(p.text).Background(lipgloss.Color(p.surface))
+	appName, cursor := fg(p.accent).Bold(true), band
+	if p.cursor != "" {
+		appName, cursor = fg(p.text).Bold(true), band.Background(lipgloss.Color(p.cursor))
+	}
 	return Theme{
 		Skin:           name,
 		PhaseRunning:   fg(p.running),
@@ -250,8 +277,9 @@ func (p palette) theme(name string) Theme {
 		BorderShape:    lipgloss.RoundedBorder(),
 		Title:          fg(p.accent).Bold(true),
 		Footer:         muted,
-		Band:           fg(p.text).Background(lipgloss.Color(p.surface)),
-		AppName:        fg(p.accent).Bold(true),
+		Band:           band,
+		AppName:        appName,
+		Cursor:         cursor,
 		BadgeReadOnly:  badge(p.succeeded),
 		HintKey:        fg(p.accent).Bold(true),
 		HintDesc:       muted,

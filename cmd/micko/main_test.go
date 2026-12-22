@@ -79,7 +79,7 @@ func TestOnlyADestinationFlagSkipsThePicker(t *testing.T) {
 
 // The demo reads no config file, so its skin is the flag or the default.
 func TestTheDemoSkinIsTheFlag(t *testing.T) {
-	for flag, want := range map[string]string{"": "default", "nord": "nord"} {
+	for flag, want := range map[string]string{"": "auto", "nord": "nord"} {
 		if got := demoSkin(flag); got != want {
 			t.Errorf("demoSkin(%q) = %q, want %q", flag, got, want)
 		}

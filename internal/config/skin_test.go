@@ -32,7 +32,7 @@ func TestSkinPrecedence(t *testing.T) {
 		{"profile", yamlSkins, "prod", "", "dracula", knownSkins},
 		{"flag over profile", yamlSkins, "prod", "default", "default", knownSkins},
 		{"flag over file", yamlSkins, "dev", "dracula", "dracula", knownSkins},
-		{"default", yamlOneProfile, "", "", "default", knownSkins},
+		{"default", yamlOneProfile, "", "", "auto", knownSkins},
 		{"case insensitive", yamlOneProfile, "", "Nord", "Nord", knownSkins},
 		{"unspecified known names", yamlOneProfile, "", "anything", "anything", nil},
 		{"unknown flag", yamlSkins, "dev", "neon", "", knownSkins},

@@ -2,12 +2,13 @@
 # Actions ask for confirmation for each request; --read-only turns them off.
 currentProfile: dev
 refreshInterval: 5s
-# Colour skin: default (the terminal's own palette), auto (dark or light
-# from the terminal background), catppuccin-mocha, catppuccin-latte,
-# gruvbox-dark, gruvbox-light, nord, dracula, tokyo-night, solarized-dark,
-# solarized-light, one-dark, rose-pine, rose-pine-dawn or monokai.
+# Colour skin: auto (micko-dark or micko-light, from the terminal
+# background), micko-dark, micko-light, default (the terminal's own palette),
+# catppuccin-mocha, catppuccin-latte, gruvbox-dark, gruvbox-light, nord,
+# dracula, tokyo-night, solarized-dark, solarized-light, one-dark, rose-pine,
+# rose-pine-dawn or monokai.
 # --skin overrides it; a profile's own skin overrides it for that profile.
-# skin: default
+# skin: auto
 
 # Every write attempt is appended to $XDG_STATE_HOME/micko/actions.jsonl
 # (default ~/.local/state/micko/actions.jsonl). Uncomment to turn it off.

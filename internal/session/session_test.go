@@ -106,7 +106,7 @@ func TestStartingSkin(t *testing.T) {
 	}{
 		{"file", "skin: nord\nprofiles:\n  dev:\n    server: https://a.test\n", "", "nord"},
 		{"flag over file", "skin: nord\nprofiles:\n  dev:\n    server: https://a.test\n", "dracula", "dracula"},
-		{"no file", "", "", "default"},
+		{"no file", "", "", "auto"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

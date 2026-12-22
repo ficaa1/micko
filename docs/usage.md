@@ -463,12 +463,13 @@ is in the background.
 
 ### Skins
 
-The `default` skin uses your terminal's own 16 colours. Thirteen truecolor
-skins set their own: `catppuccin-mocha`, `catppuccin-latte`, `gruvbox-dark`,
-`gruvbox-light`, `nord`, `dracula`, `tokyo-night`, `solarized-dark`,
-`solarized-light`, `one-dark`, `rose-pine`, `rose-pine-dawn` and `monokai`.
-`auto` picks `catppuccin-mocha` or `catppuccin-latte` from your terminal's
-background.
+micko has two skins of its own, `micko-dark` and `micko-light`. Without a
+setting, or with `skin: auto`, it picks one from your terminal's background.
+`default` uses your terminal's own 16 colours instead. Thirteen other
+truecolor skins are built in: `catppuccin-mocha`, `catppuccin-latte`,
+`gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `tokyo-night`,
+`solarized-dark`, `solarized-light`, `one-dark`, `rose-pine`,
+`rose-pine-dawn` and `monokai`.
 
 Set `skin:` globally or per profile to distinguish clusters by colour.
 `--skin NAME` overrides both settings and works with `--demo`.
