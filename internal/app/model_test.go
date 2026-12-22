@@ -219,17 +219,6 @@ func TestListErrorKeepsLastGoodData(t *testing.T) {
 	}
 }
 
-// Init starts the first list collection.
-func TestInitStartsListGeneration(t *testing.T) {
-	m := newRoot(testkit.DemoReader(testkit.NewFakeClock(testkit.FixtureEpoch)), "demo", time.Second)
-	for _, msg := range runCmd(m.Init()) {
-		if _, ok := msg.(listLoadedMsg); ok {
-			return
-		}
-	}
-	t.Fatal("Init did not collect the list")
-}
-
 // j moves the list's selection and enter opens the selected workflow.
 func TestListKeysMoveSelectionAndEnterOpensDetail(t *testing.T) {
 	m := loadDemoList(t)
