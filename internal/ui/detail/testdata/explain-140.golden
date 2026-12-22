@@ -18,11 +18,11 @@ explain · 1 error · 2 info
 │           > 6  2026-09-08T10:02:59Z SchemaViolation: revenue_eur: expected non-null
 │           > 7  2026-09-08T10:03:02Z exit status 1
 │ next      Retrying did not help: every attempt failed the same way, so the cause is not transient. Fix the error the program logged.
-│           Then retry the workflow (a, r) to rerun only what failed.
+│           Then retry the workflow (a, R) to rerun only what failed.
 
 ◇ INFO  1 node did not run because of the failure: load
 │ omitted   load, waits for transform (depends condition not met)
-│ next      It runs once the failure is fixed: retrying the workflow (a, r) reruns the failed steps and everything after them.
+│ next      It runs once the failure is fixed: retrying the workflow (a, R) reruns the failed steps and everything after them.
 
 ◇ INFO  The exit handler ran and succeeded
 │ node      onExit · Pod · template notify
@@ -43,7 +43,7 @@ explain · 1 error
 │              9  2026-09-08T07:00:26Z WARN heap usage 1.9Gi of 2Gi limit
 │           > 10  2026-09-08T07:00:29Z Killed
 │ next      Raise the memory limit of template backfill-quarter (resources.limits.memory), or make the step hold less in memory. Then
-│           retry the workflow (a, r) to rerun only what failed.
+│           retry the workflow (a, R) to rerun only what failed.
 == demo-etl-hourly-1790000000
  Nodes   Timeline  [Explain]  Events   Resource   Summary 
 explain · 1 error
@@ -58,7 +58,7 @@ explain · 1 error
 │             1  2026-09-08T10:59:05Z checking 6 expectations
 │           > 2  2026-09-08T10:59:08Z FAIL expect_row_count_between(1e5, 5e5): got 41210
 │           > 3  2026-09-08T10:59:11Z 1 of 6 expectations failed
-│ next      Check the command's arguments and inputs, and the log for the check that failed. Then retry the workflow (a, r) to rerun
+│ next      Check the command's arguments and inputs, and the log for the check that failed. Then retry the workflow (a, R) to rerun
 │           only what failed.
 == demo-param-check
  Nodes   Timeline  [Explain]  Events   Resource   Summary 
