@@ -141,7 +141,7 @@ func (f Frame) perchLines(t shared.Theme, x int) []string {
 	for row := 0; row < n; row++ {
 		l := ""
 		if x >= 0 {
-			l = strings.Repeat(" ", x) + f.pose().RenderRow(t, row, t.Text)
+			l = strings.Repeat(" ", x) + f.pose().RenderRow(t, row)
 		}
 		out = append(out, fit(l, f.Width))
 	}

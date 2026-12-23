@@ -19,8 +19,7 @@ import (
 // and, on the floor (micko_floor.go), g his mirror and h a heart.
 //
 // A space in the mask is not part of Mićko. What shows through there is the
-// caller's: blank cells above the pane, the border line under his feet, the
-// project name beside him.
+// caller's: blank cells above the pane or the border line under his feet.
 
 // MickoPerch is Mićko perched on the pane's top border with his head bowed
 // over the edge, the way he rests his beak on a monitor. The last row is
@@ -111,26 +110,7 @@ func closedEye(a Art) Art {
 	return Art{Lines: lines, Mask: a.Mask}
 }
 
-// MickoWordmark is Mićko facing the reader beside the project name.
-var MickoWordmark = Art{
-	Lines: []string{
-		`    .---.                _        _`,
-		`   ( o o )    _ __ ___  (_)  ___ | | __  ___`,
-		"  ((  V  ))  | '_ ` _ \\ | | / __|| |/ / / _ \\",
-		`   (     )   | | | | | || || (__ |   < | (_) |`,
-		`  ~~"~~~"~~  |_| |_| |_||_| \___||_|\_\ \___/`,
-	},
-	Mask: []string{
-		`    rrrrr`,
-		`   r k k r`,
-		`  ww  w  ww`,
-		`   r     r`,
-		`  kkkkkkkkk`,
-	},
-}
-
-// Art is a drawing and its colour mask. Lines and Mask have the same number
-// of rows; a mask row shorter than its line leaves the rest unmasked. Every
+// Art is a drawing and its colour mask, which have the same shape. Every
 // character is one cell wide.
 type Art struct {
 	Lines []string
@@ -162,43 +142,22 @@ func (a Art) Cell(t Theme, row, col int) (ch string, style lipgloss.Style, ok bo
 	return string(line[col]), style, ok
 }
 
-// RenderRow draws one row of the drawing. Mićko's cells take his colours;
-// any other character (the wordmark's text) is drawn in text. Neighbouring
-// cells of one part are drawn as one run, so a row costs a few escapes
-// rather than one per character.
-func (a Art) RenderRow(t Theme, row int, text lipgloss.Style) string {
-	line := []rune(a.Lines[row])
-	var mask []rune
-	if row < len(a.Mask) {
-		mask = []rune(a.Mask[row])
-	}
-	// part is the mask cell a character is drawn as: its own mask cell, a
-	// space for a blank, or 't' for text beside Mićko.
-	part := func(col int) rune {
-		if col < len(mask) && mask[col] != ' ' {
-			return mask[col]
-		}
-		if line[col] == ' ' {
-			return ' '
-		}
-		return 't'
-	}
+// RenderRow draws one row of the drawing in his colours. Neighbouring cells
+// of one part are drawn as one run, so a row costs a few escapes rather than
+// one per character.
+func (a Art) RenderRow(t Theme, row int) string {
+	line, mask := []rune(a.Lines[row]), []rune(a.Mask[row])
 	var b strings.Builder
 	for start := 0; start < len(line); {
-		p := part(start)
 		end := start + 1
-		for end < len(line) && part(end) == p {
+		for end < len(line) && mask[end] == mask[start] {
 			end++
 		}
 		run := string(line[start:end])
-		switch st, ok := t.mickoPart(p); {
-		case ok:
-			b.WriteString(st.Render(run))
-		case p == 't':
-			b.WriteString(text.Render(run))
-		default:
-			b.WriteString(run)
+		if st, ok := t.mickoPart(mask[start]); ok {
+			run = st.Render(run)
 		}
+		b.WriteString(run)
 		start = end
 	}
 	return b.String()

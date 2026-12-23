@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -20,12 +21,50 @@ const (
 	eyeClosed     = 150 * time.Millisecond
 )
 
+// perchColumn puts Mićko's feet, columns 7 to 9 of his drawing, on the middle
+// of the wordmark's cursor.
+const perchColumn = 40
+
 var letters = [5][5]string{
 	{"        ", "▄▄▄▄▄▄▄ ", "██▀██▀██", "██ ██ ██", "██ ██ ██"},
 	{"   ██   ", " ▄▄▄▄   ", " ▀▀██   ", "   ██   ", " ██████ "},
 	{"        ", " ▄▄▄▄▄▄ ", "██▀▀▀▀▀ ", "██      ", "▀██████ "},
 	{"██      ", "██  ▄▄▄ ", "██▄██▀  ", "████▄   ", "██ ▀██▄ "},
 	{"        ", " ▄▄▄▄▄  ", "██▀▀▀██ ", "██   ██ ", "▀█████▀ "},
+}
+
+const wordmarkCursor = "███████"
+
+func (t Theme) wordmarkStyles() (text, cursor lipgloss.Style) {
+	cursor = t.Accent
+	if c := t.Cursor.GetBackground(); c != t.Band.GetBackground() {
+		cursor = cursor.Foreground(c)
+	}
+	return t.Text.Bold(t.Skin != "plain"), cursor
+}
+
+// logoLines draws the wordmark at rest with Mićko on its cursor, or the wordmark
+// alone when only that fits. It returns nil when neither does.
+func logoLines(t Theme, width, height int) []string {
+	if width < wordmarkWidth || height < len(letters[0]) {
+		return nil
+	}
+	var lines []string
+	if bird := MickoPerchLeft; width >= perchColumn+bird.Width() && height >= len(bird.Lines)+len(letters[0]) {
+		for y := range bird.Lines {
+			lines = append(lines, strings.Repeat(" ", perchColumn)+bird.RenderRow(t, y))
+		}
+	}
+	text, cursor := t.wordmarkStyles()
+	for y := range letters[0] {
+		var b strings.Builder
+		for _, letter := range letters {
+			b.WriteString(text.Render(letter[y]))
+			b.WriteByte(' ')
+		}
+		lines = append(lines, b.String()+cursor.Render(wordmarkCursor))
+	}
+	return lines
 }
 
 // Startup describes a frame of the initial connection and list wait.
@@ -39,8 +78,7 @@ func (s Startup) fits() bool { return s.Width > wordmarkWidth && s.Height >= 9 }
 func (s Startup) top() int   { return (s.Height - 7) / 2 }
 func (s Startup) left() int  { return (s.Width - wordmarkWidth) / 2 }
 
-// The cursor's centre is column 48 and Mićko's feet straddle column 8.
-func (s Startup) perchX() int { return s.left() + 48 - 8 }
+func (s Startup) perchX() int { return s.left() + perchColumn }
 
 func (s Startup) perched() bool {
 	return s.Mascot && s.top() >= 4 && s.perchX()+MickoPerchLeft.Width() <= s.Width
@@ -89,11 +127,7 @@ func (s Startup) Lines(t Theme, status string) []string {
 	if !s.fits() || s.Elapsed < tracksAt {
 		return lines
 	}
-	text := t.Text.Bold(t.Skin != "plain")
-	cursor := t.Accent
-	if c := t.Cursor.GetBackground(); c != t.Band.GetBackground() {
-		cursor = cursor.Foreground(c)
-	}
+	text, cursor := t.wordmarkStyles()
 	for y := range 5 {
 		var b strings.Builder
 		b.WriteString(blank[:s.left()])
@@ -119,7 +153,7 @@ func (s Startup) Lines(t Theme, status string) []string {
 				b.WriteString(cursor.Render(strings.Repeat(upperBlock(fill), 7)))
 			}
 		case s.perched() || (s.Elapsed-cursorFull)/cursorBlink%2 == 0:
-			b.WriteString(cursor.Render("███████"))
+			b.WriteString(cursor.Render(wordmarkCursor))
 		}
 		lines[s.top()+y] = padCells(b.String(), s.Width)
 	}
@@ -130,7 +164,7 @@ func (s Startup) Lines(t Theme, status string) []string {
 		}
 		rows := min(4, 1+int((s.Elapsed-perchAt)/riseStep))
 		for y := range rows {
-			lines[s.top()-rows+y] = padCells(blank[:s.perchX()]+pose.RenderRow(t, y, text), s.Width)
+			lines[s.top()-rows+y] = padCells(blank[:s.perchX()]+pose.RenderRow(t, y), s.Width)
 		}
 	}
 	return lines

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- With Mićko on, the help screen ends with the same logo as the startup
+  screen when the pane has room.
+
 ## 0.9.6
 
 - micko has its own look, `micko-dark` and `micko-light`, and uses it when no

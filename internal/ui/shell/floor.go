@@ -51,7 +51,7 @@ func (f Frame) floorLines(t shared.Theme) []string {
 	art, x := f.floorPose(), f.floorColumn()
 	out := make([]string, 0, n)
 	for row := 0; row < n; row++ {
-		out = append(out, strings.Repeat(" ", x)+art.RenderRow(t, row, t.Text))
+		out = append(out, strings.Repeat(" ", x)+art.RenderRow(t, row))
 	}
 	return out
 }
