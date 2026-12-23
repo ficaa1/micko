@@ -2,6 +2,7 @@ package shared
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,21 +12,21 @@ import (
 
 // Masks cover drawing characters with valid parts and leave blank cells unpainted.
 func TestMickoMasksMatchTheirDrawings(t *testing.T) {
-	for name, a := range map[string]Art{"perch": MickoPerch, "perch-left": MickoPerchLeft, "perch-right": MickoPerchRight, "floor": MickoFloor, "wordmark": MickoWordmark} {
+	for name, a := range map[string]Art{"perch": MickoPerch, "perch-left": MickoPerchLeft, "perch-right": MickoPerchRight, "floor": MickoFloor} {
 		if len(a.Lines) != len(a.Mask) {
 			t.Fatalf("%s: %d lines, %d mask rows", name, len(a.Lines), len(a.Mask))
 		}
 		for row, l := range a.Lines {
 			line, mask := []rune(l), []rune(a.Mask[row])
-			if len(mask) > len(line) {
-				t.Errorf("%s row %d: mask is longer than the line", name, row)
+			if len(mask) != len(line) {
+				t.Fatalf("%s row %d: %d cells with a %d-cell mask", name, row, len(line), len(mask))
 			}
 			for col, r := range line {
-				masked := col < len(mask) && mask[col] != ' '
+				masked := mask[col] != ' '
 				if masked && r == ' ' {
 					t.Errorf("%s row %d col %d: mask on a blank", name, row, col)
 				}
-				if name != "wordmark" && !masked && r != ' ' {
+				if !masked && r != ' ' {
 					t.Errorf("%s row %d col %d: %q is not masked", name, row, col, r)
 				}
 				if masked && !strings.ContainsRune("rbkwgh", mask[col]) {
@@ -89,45 +90,62 @@ func TestMickoPerchRoutine(t *testing.T) {
 func TestMickoRenderRowOnlyStyles(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	th := skinTheme(t, "gruvbox-dark", false)
-	for _, a := range []Art{MickoPerch, MickoPerchLeft, MickoPerchRight, MickoFloor, MickoWordmark} {
+	for _, a := range []Art{MickoPerch, MickoPerchLeft, MickoPerchRight, MickoFloor} {
 		for row, l := range a.Lines {
-			got := a.RenderRow(th, row, th.Title)
+			got := a.RenderRow(th, row)
 			if ansi.Strip(got) != l {
 				t.Errorf("row %d: %q, want %q", row, ansi.Strip(got), l)
 			}
-			if a.RenderRow(NewTheme(true), row, NewTheme(true).Title) != l {
+			if a.RenderRow(NewTheme(true), row) != l {
 				t.Errorf("row %d: plain render is not the line", row)
 			}
 		}
 	}
 }
 
-// The enabled wordmark appears only when the entire drawing fits below the keys.
-func TestHelpWordmarkOnlyWhenItFitsWhole(t *testing.T) {
-	var h HelpOverlay
-	h.Toggle()
-	room := 37
-	if strings.Contains(h.View(100, room), "_ __ ___") {
-		t.Error("wordmark drawn with Mićko off")
+// The help screen ends with the startup logo when Mićko is on, drops him
+// before the wordmark, and never cuts the logo or hides a key for it.
+func TestHelpLogoFitsBelowTheKeys(t *testing.T) {
+	bird := []string{
+		`                                              _.-~~~~-._ .-.`,
+		`                                        ====-'^v^v^v^v^<( o )`,
+		"                                              `-.\\\\\\\\\\__.-'",
+		`                                               /_/`,
 	}
-	h.SetMascot(true)
-	if strings.Contains(h.View(helpFitWidth, helpFitHeight), "_ __ ___") {
-		t.Error("wordmark drawn on the 80x40 body, where the keys need the room")
+	word := []string{
+		"            ██             ██                ███████",
+		"▄▄▄▄▄▄▄   ▄▄▄▄     ▄▄▄▄▄▄  ██  ▄▄▄   ▄▄▄▄▄   ███████",
+		"██▀██▀██  ▀▀██    ██▀▀▀▀▀  ██▄██▀   ██▀▀▀██  ███████",
+		"██ ██ ██    ██    ██       ████▄    ██   ██  ███████",
+		"██ ██ ██  ██████  ▀██████  ██ ▀██▄  ▀█████▀  ███████",
 	}
-	if strings.Contains(h.View(0, 0), "_ __ ___") {
-		t.Error("wordmark drawn on an unsized overlay")
-	}
-	v := h.View(100, room)
-	for _, l := range MickoWordmark.Lines {
-		if !strings.Contains(v, l) {
-			t.Fatalf("wordmark row %q missing at height %d:\n%s", l, room, v)
+	full := append(append([]string{""}, bird...), word...)
+	alone := append([]string{""}, word...)
+	keys := len(helpLines())
+	for _, c := range []struct {
+		name        string
+		mascot      bool
+		width, room int
+		want        []string
+	}{
+		{"mascot off", false, 100, 60, nil},
+		{"unsized", true, 0, 0, nil},
+		{"80x40 terminal", true, helpFitWidth, helpFitHeight, nil},
+		{"room for all of it", true, 62, keys + 10, full},
+		{"a row short of him", true, 62, keys + 9, alone},
+		{"a column short of him", true, 61, keys + 10, alone},
+		{"room for the wordmark", true, 52, keys + 6, alone},
+		{"a row short", true, 52, keys + 5, nil},
+		{"a column short", true, 51, keys + 6, nil},
+	} {
+		h := HelpOverlay{open: true, mascot: c.mascot}
+		got := strings.Split(ansi.Strip(h.View(c.width, c.room)), "\n")[keys:]
+		for i := range got {
+			got[i] = strings.TrimRight(got[i], " ")
 		}
-	}
-	if got := len(strings.Split(v, "\n")); got != room {
-		t.Fatalf("overlay is %d lines, want %d", got, room)
-	}
-	if strings.Contains(h.View(100, room-1), "_ __ ___") || strings.Contains(h.View(MickoWordmark.Width()-1, room), "_ __ ___") {
-		t.Error("wordmark drawn without room for all of it")
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n%s\nwant:\n%s", c.name, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+		}
 	}
 }
 

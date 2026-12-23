@@ -10,7 +10,7 @@ import (
 type HelpOverlay struct {
 	open  bool
 	theme Theme
-	// mascot signs the overlay with the mascot's wordmark when there is room.
+	// mascot signs the overlay with the logo when there is room.
 	mascot bool
 	// top is the first line shown when the overlay is taller than its box;
 	// rows is the box height of the last render, which bounds it.
@@ -21,7 +21,7 @@ type HelpOverlay struct {
 // draws plain text.
 func (h *HelpOverlay) SetTheme(t Theme) { h.theme = t }
 
-// SetMascot turns the mascot's wordmark at the foot of the overlay on or off.
+// SetMascot turns the logo at the foot of the overlay on or off.
 func (h *HelpOverlay) SetMascot(on bool) { h.mascot = on }
 
 // IsOpen reports whether the overlay is currently shown.
@@ -151,18 +151,17 @@ func (h *HelpOverlay) View(width, height int) string {
 		}
 		styled[i] = h.styleLine(first+i, l)
 	}
-	return strings.Join(append(styled, h.wordmark(width, height-len(lines))...), "\n")
+	return strings.Join(append(styled, h.logo(width, height-len(lines))...), "\n")
 }
 
-// wordmark signs the overlay with Mićko and the project name.
-func (h *HelpOverlay) wordmark(width, room int) []string {
-	art := MickoWordmark
-	if !h.mascot || width < art.Width() || room < len(art.Lines)+1 {
+// logo signs the overlay below a blank line.
+func (h *HelpOverlay) logo(width, room int) []string {
+	if !h.mascot {
 		return nil
 	}
-	out := []string{""}
-	for row := range art.Lines {
-		out = append(out, art.RenderRow(h.theme, row, h.theme.Title))
+	logo := logoLines(h.theme, width, room-1)
+	if logo == nil {
+		return nil
 	}
-	return out
+	return append([]string{""}, logo...)
 }
