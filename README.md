@@ -1,12 +1,9 @@
-# micko
-
-```text
-    .---.                _        _
-   ( o o )    _ __ ___  (_)  ___ | | __  ___
-  ((  V  ))  | '_ ` _ \ | | / __|| |/ / / _ \
-   (     )   | | | | | || || (__ |   < | (_) |
-  ~~"~~~"~~  |_| |_| |_||_| \___||_|\_\ \___/
-```
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="micko" width="430">
+  </picture>
+</h1>
 
 A TUI for [Argo Workflows](https://argoproj.github.io/workflows/).
 
